@@ -1,0 +1,13 @@
+/session-begin
+
+---
+
+/login
+
+---
+
+Answered and approved.
+
+---
+
+/autopilot do jvr first; then walk me through ekd
