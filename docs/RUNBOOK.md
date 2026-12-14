@@ -17,7 +17,9 @@ external accounts, secrets, env vars, and the launch/verify sequence.
 ## 0. Prerequisites
 
 - The **family Mac** that will host the daemon (must stay awake — see [§7](#7-keep-the-mac-awake-launchd)).
-- **Node ≥ 22** and **pnpm** (`packageManager` pins `pnpm@11.11.0`).
+- **Node ≥ 22** and **pnpm** (`packageManager` pins `pnpm@11.11.0`). Dev uses
+  whatever node you like; **prod uses only the official tarball node at
+  `~/.local/node`** — see [§0.0](#00-prod-layout--bd-wod).
 - Apple Notes on that Mac containing the recipe corpus (the Recipe MCP reads
   local Notes via `osascript`/JXA — this is why the daemon is local, not cloud).
   This requires two macOS privacy (TCC) grants for the process that runs the
@@ -34,6 +36,53 @@ pnpm build          # tsc -> dist/
 pnpm test           # sanity: full suite green
 ```
 
+### 0.0 Prod layout  · `bd wod`
+
+Prod is **not** run from the dev checkout (`~/Projects/jonbackhaus/meal-planner`).
+Three locations, each with one job, so a dev build or a Homebrew upgrade can
+never change what the launchd daemon runs:
+
+| What | Path | Notes |
+|------|------|-------|
+| **node** | `~/.local/node` (`bin/node`) | Official nodejs.org LTS `darwin-arm64` tarball. |
+| **code** | `~/.local/opt/meal-planner` | Git clone on `main`: `dist/`, `node_modules/`, `native/ekreader`. |
+| **state** | `~/.local/share/meal-planner` | The plist `WorkingDirectory`: `data/` + `logs/`. |
+
+- `data/` holds `meal-planner.prod.sqlite`, the recipe index
+  (`recipe-index.sqlite`), `backups/` (`session-<UTC-ISO>.sqlite`),
+  `boot-failure-state.json` and `meal-planner.log`. `logs/` holds
+  `meal-planner.{out,err}.log` (plist `StandardOutPath`/`StandardErrorPath`).
+  Every state path in the code is `./data/...` relative to the process cwd, so
+  pointing `WorkingDirectory` at the state dir moves all of it with no code
+  change.
+- `native/ekreader` is resolved relative to the code (`import.meta.url` in
+  `src/calendar/calendar-reader.ts`), not the cwd, so it is found inside the
+  clone. Its Calendars grant follows its signing identity, not its path.
+- Prod uses **no `.env`**: config comes from the plist `EnvironmentVariables` and
+  secrets from 1Password. (`.env` only affects dev `pnpm dev`/`pnpm sync`.)
+- The probe script (`scripts/tcc-probe/run.sh`) lives in the clone and writes
+  its log to `<clone>/logs/tcc-probe.log`, not the state dir.
+
+**Install node (one-time)** — never Homebrew node for prod: Homebrew builds are
+ad-hoc signed, so every upgrade voids the TCC grants, and `brew pin` freezes
+node but not its dylib deps (`dyld: Library not loaded`).
+
+```bash
+V=v26.x.y     # current LTS line (26 "Lithium", ABI 147) from https://nodejs.org/en/download
+mkdir -p ~/.local && cd "$(mktemp -d)"
+curl -fsSLO https://nodejs.org/dist/$V/node-$V-darwin-arm64.tar.gz
+curl -fsSLO https://nodejs.org/dist/$V/SHASUMS256.txt
+grep " node-$V-darwin-arm64.tar.gz\$" SHASUMS256.txt | shasum -a 256 -c -
+tar -xzf node-$V-darwin-arm64.tar.gz
+codesign -dv --verbose=2 node-$V-darwin-arm64/bin/node 2>&1 | grep TeamIdentifier   # expect HX7739G8FX
+mv -f node-$V-darwin-arm64 ~/.local/node
+~/.local/node/bin/node --version
+```
+
+Both checks must pass (checksum `OK`, `TeamIdentifier=HX7739G8FX`) before the
+`mv`. `pnpm` comes from corepack/`packageManager`; run it with
+`PATH="$HOME/.local/node/bin:$PATH"` so the build uses prod node.
+
 ### 0.1 macOS permissions (TCC) — grant before first run
 
 The daemon needs three macOS **TCC** (Transparency, Consent & Control) grants:
@@ -42,7 +91,8 @@ The daemon needs three macOS **TCC** (Transparency, Consent & Control) grants:
    `readNotes` reads note bodies).
 2. **Full Disk Access** — reading `NoteStore.sqlite` directly (the NoteStore
    hashtag read, `q95.13`) and the Notes group container. Granted to the
-   daemon's **`node` binary at its resolved path** (see below).
+   daemon's **`node` binary at its resolved path** — `~/.local/node/bin/node`
+   (see below).
 3. **Calendars** (v2.0+, only if `calendar.enabled=true`) — the compiled
    **native EventKit** helper `native/ekreader` (built by `pnpm build:native`;
    how `readCalendarEvents`, `src/calendar/calendar-reader.ts`, reads events).
@@ -75,11 +125,11 @@ does.
 
 1. **Full Disk Access first.** System Settings → **Privacy & Security → Full
    Disk Access** → **＋** → add the daemon's `node` at its **resolved** path
-   (⌘⇧G to type it). `/opt/homebrew/bin/node` is a symlink; TCC wants the real
-   Cellar path, e.g. `/opt/homebrew/Cellar/node/26.14.0_2/bin/node`. The probe
-   prints it as `node (real)`; run it once to read the path, add it, then
-   continue.
-2. **Build the helper** (if `calendar.enabled=true`): `pnpm build:native`.
+   (⌘⇧G to type it): **`~/.local/node/bin/node`** (expand `~` to the real home
+   directory). Not a symlink, so no resolution surprise; the probe prints it as
+   `node (real)` — confirm it matches, add it, then continue.
+2. **Build the helper** (if `calendar.enabled=true`), in the prod clone:
+   `PATH="$HOME/.local/node/bin:$PATH" pnpm build:native` (§0.0).
 3. **Run the probe:**
    ```bash
    scripts/tcc-probe/run.sh
@@ -87,7 +137,8 @@ does.
    It renders a throwaway LaunchAgent (`com.backhaus.tcc-probe`, `RunAtLoad`,
    **no** `KeepAlive`) whose `ProgramArguments[0]` is the same `node` as the
    live daemon plist (only that key is read; falls back to
-   `/opt/homebrew/bin/node`; set `TCC_PROBE_NODE=<path>` to probe a different
+   `/opt/homebrew/bin/node` — pre-cutover only; the live plist now names
+   `~/.local/node/bin/node`); set `TCC_PROBE_NODE=<path>` to probe a different
    node), bootstraps it, waits for it to finish, prints this
    run's lines from `logs/tcc-probe.log`, and boots it out. The probe job does
    three steps, each logged as `STEP OK|FAIL <ms>`:
@@ -112,9 +163,10 @@ for the trigger watchdog, `bd6.11`; the read is also bounded by `notes-reader`'s
 ### 0.2 Re-verify after every macOS update
 
 **A macOS upgrade can reset or drop these TCC grants**, and a **new node binary
-path** (a Homebrew upgrade moves the resolved Cellar path, e.g.
-`/opt/homebrew/Cellar/node/26.14.0_2/bin/node`) reads as a brand-new, ungranted
-process: **Full Disk Access must be re-added for the new resolved path**. Either
+path** reads as a brand-new, ungranted process (proven: Full Disk Access and
+Automation → Notes are lost when the path changes). That is why prod node lives
+at the fixed path `~/.local/node` and is upgraded **in place** (§0.2.1) —
+never via Homebrew, whose upgrades move the Cellar path. Either
 turns the next weekly sync into a **silent or hanging no-op** with the daemon
 otherwise looking healthy. After any OS update (or node upgrade), **re-verify
 before trusting the next Sunday** by re-running the probe (§0.1 steps 1–4):
@@ -137,6 +189,31 @@ scripts/tcc-probe/run.sh     # all three steps OK, each in tens of ms
   alert (ADR-0004 D6) rather than a hang or failed post. Re-grant by re-running
   the probe and answering the prompt. A `pnpm build:native` recompile does
   **not** drop it (stable-cert designated requirement, bead ob8/12p).
+
+#### 0.2.1 Node upgrade + rollback
+
+Upgrade in place so the path (and therefore the FDA + Automation → Notes
+grants) is unchanged. These are prod-deploy actions: the user runs them.
+
+```bash
+V=v26.x.y     # new release on the prod LTS line; download + verify exactly as in §0.0 (SHASUMS256 + team HX7739G8FX)
+mv -f ~/.local/node ~/.local/node.prev
+mv -f node-$V-darwin-arm64 ~/.local/node          # the verified, extracted tarball
+~/.local/node/bin/node --version
+~/.local/opt/meal-planner/scripts/tcc-probe/run.sh   # twice; all steps OK, tens of ms the second time
+launchctl kickstart -k gui/$(id -u)/com.backhaus.meal-planner
+```
+
+Rebuild native modules against the new node first if the ABI changed
+(`PATH="$HOME/.local/node/bin:$PATH" pnpm install --frozen-lockfile` in the
+clone, before the kickstart). Then confirm `launchctl list | grep
+com.backhaus.meal-planner` shows a PID and a fresh
+`~/.local/share/meal-planner/data/backups/session-*.sqlite` appears.
+
+**Rollback:** `mv -f ~/.local/node ~/.local/node.failed && mv -f ~/.local/node.prev
+~/.local/node`, rebuild native modules if you rebuilt them, kickstart. Same
+path, so the grants still apply. Delete `node.prev` once the new node has run a
+full week.
 
 ### 0.3 Apple-schema-change risk  · `bd fkg.7`
 
@@ -452,21 +529,26 @@ boot-launch + restart-on-crash.
      ~/Library/LaunchAgents/com.backhaus.meal-planner.plist
    ```
    Then edit the copy in `~/Library/LaunchAgents/`:
-   - Replace `/Users/YOUR_USERNAME/meal-planner` with the real absolute checkout
-     path (used by `ProgramArguments`, `WorkingDirectory`, `StandardOutPath`,
-     `StandardErrorPath`) and `pnpm build` first so `dist/index.js` exists.
-   - Replace `/usr/local/bin/node` with the output of `which node` if different
-     (launchd does not use your shell `PATH`). This exact binary path is what
-     needs the Automation/Full Disk Access grants from §0.1: TCC keys on the
-     binary, so a `node` upgrade that moves this path needs both re-granted,
-     not just re-verified. If `calendar.enabled=true`, the **Calendars** grant
-     (§0.1 item 3) targets `native/ekreader` instead (granted once, stable
-     across rebuilds via the cert signature — not tied to the `node` path).
+   - Replace `/Users/YOUR_USERNAME` with the real home directory (launchd does
+     not expand `~`). The template then points at the §0.0 layout:
+     `ProgramArguments` = `[~/.local/node/bin/node,
+     ~/.local/opt/meal-planner/dist/index.js]`, `WorkingDirectory` =
+     `~/.local/share/meal-planner`, and `StandardOutPath`/`StandardErrorPath` =
+     `~/.local/share/meal-planner/logs/meal-planner.{out,err}.log` (all
+     absolute). Build the clone first (§7.1) so `dist/index.js` exists.
+   - The node path is what needs the Automation/Full Disk Access grants from
+     §0.1: TCC keys on the binary, so a *different* node path needs both
+     re-granted (hence the in-place upgrade, §0.2.1). If
+     `calendar.enabled=true`, the **Calendars** grant (§0.1 item 3) targets
+     `native/ekreader` instead (granted once, stable across rebuilds via the
+     cert signature — not tied to the `node` path).
+   - `PATH` under `EnvironmentVariables` must include `/opt/homebrew/bin` so the
+     daemon finds `op` (else a boot crash-loop).
    - Fill in real secret/config values under `EnvironmentVariables` (or set
      `OP_SERVICE_ACCOUNT_TOKEN` and rely on the 1Password source — see §3).
      **Never commit the filled-in copy back to git.**
-   - `mkdir -p logs` so the `StandardOutPath`/`StandardErrorPath` files can be
-     created.
+   - `mkdir -p ~/.local/share/meal-planner/{data,logs}` so the
+     `StandardOutPath`/`StandardErrorPath` files can be created.
 
    The committed plist already fixes the invariant bits: `RunAtLoad` +
    `KeepAlive` (boot-launch + restart-on-crash), `ThrottleInterval` (bounds
@@ -475,6 +557,74 @@ boot-launch + restart-on-crash.
    launchd.
 3. Load it: `launchctl load ~/Library/LaunchAgents/com.backhaus.meal-planner.plist`
    (verify with `launchctl list | grep com.backhaus.meal-planner`).
+
+### 7.1 Deploy a new version (prod)  · `bd wod`
+
+Prod runs the **compiled** `dist/` in `~/.local/opt/meal-planner`, built with
+prod node. `git pull` in the dev checkout does nothing for prod. These are
+prod-deploy actions: the user runs them, one command per `!` line.
+
+```bash
+git -C ~/.local/opt/meal-planner pull --ff-only
+cd ~/.local/opt/meal-planner && PATH="$HOME/.local/node/bin:$PATH" pnpm install --frozen-lockfile && pnpm build && pnpm build:native
+launchctl kickstart -k gui/$(id -u)/com.backhaus.meal-planner
+```
+
+Build alone doesn't restart the resident process; a restart alone runs stale
+code — you need both. (`kickstart -k` is enough unless the plist itself
+changed, which needs `bootout`/`bootstrap`.) Verify read-only: `launchctl list |
+grep com.backhaus.meal-planner` shows a PID, `ls
+~/.local/opt/meal-planner/dist/<new-module>`, and a fresh
+`~/.local/share/meal-planner/data/backups/session-*.sqlite`.
+
+### 7.2 Migrate prod from the dev-checkout layout  · `bd 3re`
+
+One-time cutover from "daemon runs out of the dev checkout with Homebrew node"
+to §0.0. Run by the user (the live plist, `launchctl` and the prod build are
+prod-deploy actions). Never print `EnvironmentVariables` values.
+
+1. **Install node** at `~/.local/node` (§0.0), verified.
+2. **Clone + build:**
+   ```bash
+   mkdir -p ~/.local/opt && git clone https://github.com/jonbackhaus/meal-planner.git ~/.local/opt/meal-planner
+   cd ~/.local/opt/meal-planner && PATH="$HOME/.local/node/bin:$PATH" pnpm install --frozen-lockfile && pnpm build && pnpm build:native
+   ```
+3. **Full Disk Access** for `~/.local/node/bin/node` (§0.1 step 1); Automation →
+   Notes and Calendars are granted by the probe in step 7.
+4. **Stop the daemon:** `launchctl bootout gui/$(id -u)/com.backhaus.meal-planner`.
+5. **Copy state** (the dev checkout is `$DEV`, e.g.
+   `~/Projects/jonbackhaus/meal-planner`):
+   ```bash
+   mkdir -p ~/.local/share/meal-planner
+   cp -Rpf "$DEV/data" "$DEV/logs" ~/.local/share/meal-planner/
+   ```
+   Copy only after the bootout so the SQLite files are quiescent. The dev
+   `data/` also holds dev DBs; they are inert in prod (`MP_PROFILE=prod` reads
+   only `meal-planner.prod.sqlite`) and can be pruned later.
+6. **Edit the live plist:** back it up, then replace only the four keys, using
+   absolute paths:
+   ```bash
+   P=~/Library/LaunchAgents/com.backhaus.meal-planner.plist
+   cp -fp "$P" "$P.pre-wod"
+   H=$HOME
+   plutil -replace ProgramArguments -json "[\"$H/.local/node/bin/node\",\"$H/.local/opt/meal-planner/dist/index.js\"]" "$P"
+   plutil -replace WorkingDirectory -string "$H/.local/share/meal-planner" "$P"
+   plutil -replace StandardOutPath -string "$H/.local/share/meal-planner/logs/meal-planner.out.log" "$P"
+   plutil -replace StandardErrorPath -string "$H/.local/share/meal-planner/logs/meal-planner.err.log" "$P"
+   ```
+   Confirm `EnvironmentVariables.PATH` still includes `/opt/homebrew/bin`
+   (`plutil -extract EnvironmentVariables.PATH raw -o - "$P"`; that one key only).
+7. **Probe twice** (§0.1 steps 3–4): `~/.local/opt/meal-planner/scripts/tcc-probe/run.sh`
+   — answer the prompts on the first run; all steps `OK` and fast on the second.
+8. **Start:** `launchctl bootstrap gui/$(id -u) "$P"` (the job was booted out
+   in step 4, so `kickstart` has nothing to restart).
+9. **Verify:** `launchctl list | grep com.backhaus.meal-planner` shows a PID, and
+   a fresh `~/.local/share/meal-planner/data/backups/session-*.sqlite` exists in
+   the **new** dir. Check `sqlite3 ~/.local/share/meal-planner/data/meal-planner.prod.sqlite
+   "select week_key,status from session order by week_key desc limit 3"`.
+10. **Rollback:** keep the old prod sqlite (and `$P.pre-wod`) in the dev checkout
+    for a few weeks; to revert, `bootout`, restore `$P.pre-wod`, `bootstrap`.
+    Changes made in the new state dir after cutover are not in the old DB.
 
 **Crash-loop bound (bd meal-planner-dx2).** A fatal boot error (e.g.
 `loadSecrets()` timing out under `withTimeout`, `src/index.ts`) makes `main()`
@@ -500,7 +650,7 @@ now bound that, applied together:
   fix existed, so the daemon neither restarts on crash nor starts on
   reboot/login (start it manually with
   `launchctl kickstart gui/$(id -u)/com.backhaus.meal-planner`). Once this
-  fix is deployed (`pnpm build` + reload the live plist so `dist/` picks up
+  fix is deployed (§7.1 build + reload the live plist so `dist/` picks up
   `boot-failure-guard.ts`), restore both to `true` in the live copy (see the
   plist-editing gotcha in `CLAUDE.md` — `plutil -replace`, back up first,
   diff both versions' `plutil -convert json` output) and reload:
@@ -542,7 +692,7 @@ compose pools → LLM select → validate + repair → enrich → post the draft
 #meal-plan → track/hard-cap cost → alert #agent-alerts + local log on anomalies.`
 
 **First prod week:** watch `#agent-alerts` and the local log
-(`./data/meal-planner.log`) around `MP_TRIGGER_TIME` on the first Sunday. You can
+(`~/.local/share/meal-planner/data/meal-planner.log`) around `MP_TRIGGER_TIME` on the first Sunday. You can
 also do one controlled real test-fire by launching once with `MP_FIRE_ON_START=1`
 in prod, confirming the post, then relaunching without it.
 
@@ -565,6 +715,7 @@ deliberately, and **grant the TCC first** or it silently degrades.
 
 1. **Build and grant the "Calendars" TCC to `native/ekreader` — do this first.**
    ```bash
+   # in ~/.local/opt/meal-planner (§7.1), with prod node on PATH
    pnpm build && pnpm build:native
    ```
    TCC keys on the exact `native/ekreader` binary (bead ob8 — this grant no
@@ -649,7 +800,8 @@ from §8.1 is untouched).
 
 > Same rule as §8.1: the daemon reads env from the plist `EnvironmentVariables`,
 > NOT `.env`. The committed template `deploy/launchd/…` carries the v3.0 block
-> commented. **Rebuild `dist/` and reload** — prod runs the compiled
+> commented. **Rebuild `dist/` and reload** (§7.1: pull + build in
+> `~/.local/opt/meal-planner`, then kickstart) — prod runs the compiled
 > `node dist/index.js`, so build without reload runs the old process and reload
 > without build runs stale code; you need both.
 
@@ -747,7 +899,7 @@ config prerequisites — see below.
      `MP_TODOIST_API_TOKEN` with the raw values.
 
 3. **Rebuild and reload** so the daemon runs the v3.0 `dist/` and re-reads the
-   plist env:
+   plist env (build in `~/.local/opt/meal-planner`, §7.1):
    ```bash
    pnpm build
    launchctl unload ~/Library/LaunchAgents/com.backhaus.meal-planner.plist
@@ -833,7 +985,8 @@ historical record and the v3.0 `thread_ts → week_key` reverse map — rows are
 **retained, never cleaned up** (ADR 0002). Losing it is the SPEC's "deaf bot"
 failure, so the daemon backs it up automatically. Backups use better-sqlite3's
 online **`.backup()`** (a WAL-consistent snapshot) — **not** a filesystem `cp`,
-which can copy a torn DB mid-write. Copies land in **`./data/backups/`** (git-
+which can copy a torn DB mid-write. Copies land in **`./data/backups/`** (prod:
+`~/.local/share/meal-planner/data/backups/`) (git-
 ignored) as `session-<timestamp>.sqlite`.
 
 Two triggers:

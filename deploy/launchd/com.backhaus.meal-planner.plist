@@ -16,13 +16,14 @@
 
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/local/bin/node</string>
-		<!-- Absolute path to the built daemon entrypoint (`pnpm build` output). Update to match this machine's checkout location. -->
-		<string>/Users/YOUR_USERNAME/meal-planner/dist/index.js</string>
+		<string>/Users/YOUR_USERNAME/.local/node/bin/node</string>
+		<!-- Absolute path to the built daemon entrypoint (`pnpm build` output) in the dedicated prod clone (runbook §0.0/§7.1). launchd does not expand ~. -->
+		<string>/Users/YOUR_USERNAME/.local/opt/meal-planner/dist/index.js</string>
 	</array>
 
+	<!-- State dir: every ./data/... path is relative to this (runbook §0.0). -->
 	<key>WorkingDirectory</key>
-	<string>/Users/YOUR_USERNAME/meal-planner</string>
+	<string>/Users/YOUR_USERNAME/.local/share/meal-planner</string>
 
 	<key>RunAtLoad</key>
 	<true/>
@@ -48,10 +49,10 @@
 	<integer>60</integer>
 
 	<key>StandardOutPath</key>
-	<string>/Users/YOUR_USERNAME/meal-planner/logs/meal-planner.out.log</string>
+	<string>/Users/YOUR_USERNAME/.local/share/meal-planner/logs/meal-planner.out.log</string>
 
 	<key>StandardErrorPath</key>
-	<string>/Users/YOUR_USERNAME/meal-planner/logs/meal-planner.err.log</string>
+	<string>/Users/YOUR_USERNAME/.local/share/meal-planner/logs/meal-planner.err.log</string>
 
 	<!--
 	  Secrets and profile/timezone configuration: launchd does not source your
@@ -72,6 +73,10 @@
 		     service-account token). The probe can raise a macOS consent
 		     prompt attributed to `node` that a headless daemon never answers,
 		     hanging `op read` until the secrets-load timeout. -->
+		<!-- launchd's default PATH lacks Homebrew: `op` lives in /opt/homebrew/bin
+		     (missing it = boot crash-loop). -->
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
 		<key>OP_BIOMETRIC_UNLOCK_ENABLED</key>
 		<string>false</string>
 

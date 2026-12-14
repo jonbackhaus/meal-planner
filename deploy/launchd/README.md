@@ -10,7 +10,10 @@ places at once — don't.
 
 ## Prerequisites
 
-- `pnpm build` has been run at least once (`dist/index.js` exists).
+- The prod layout from `docs/RUNBOOK.md` §0.0 is in place: official node at
+  `~/.local/node`, a clone at `~/.local/opt/meal-planner`, state dir
+  `~/.local/share/meal-planner`.
+- `pnpm build` has been run in the clone at least once (`dist/index.js` exists).
 - The Mac this runs on does not sleep (see the sleep check below) — the
   scheduler only fires while the process is actually running.
 
@@ -23,16 +26,16 @@ places at once — don't.
      ~/Library/LaunchAgents/com.backhaus.meal-planner.plist
    ```
 2. Edit the copy in `~/Library/LaunchAgents/`:
-   - Replace `/Users/YOUR_USERNAME/meal-planner` with the actual absolute
-     checkout path (used in `ProgramArguments`, `WorkingDirectory`,
-     `StandardOutPath`, `StandardErrorPath`).
-   - Replace `/usr/local/bin/node` with the output of `which node` if
-     different (launchd does not use your shell's `PATH`).
+   - Replace `/Users/YOUR_USERNAME` with the real home directory (used in
+     `ProgramArguments`, `WorkingDirectory`, `StandardOutPath`,
+     `StandardErrorPath`; launchd does not expand `~`).
+   - `ProgramArguments[0]` is `~/.local/node/bin/node` (never Homebrew node).
+   - Add `/opt/homebrew/bin` to the `PATH` env var so `op` is found.
    - Fill in real secret values under `EnvironmentVariables` (or set
      `OP_SERVICE_ACCOUNT_TOKEN` and rely on the 1Password source — see
      `src/secrets/secrets.ts`). Never commit this filled-in copy back into
      git.
-   - Ensure `logs/` exists (`mkdir -p logs`) so the `StandardOutPath` /
+   - Ensure `~/.local/share/meal-planner/logs` exists so the `StandardOutPath` /
      `StandardErrorPath` files can be created.
 3. Load it:
    ```bash
@@ -41,7 +44,7 @@ places at once — don't.
 4. Verify it's running:
    ```bash
    launchctl list | grep com.backhaus.meal-planner
-   tail -f logs/meal-planner.out.log
+   tail -f ~/.local/share/meal-planner/logs/meal-planner.out.log
    ```
 
 ## Uninstall / reload after changes
