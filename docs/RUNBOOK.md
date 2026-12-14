@@ -68,7 +68,7 @@ ad-hoc signed, so every upgrade voids the TCC grants, and `brew pin` freezes
 node but not its dylib deps (`dyld: Library not loaded`).
 
 ```bash
-V=v24.x.y     # the current LTS from https://nodejs.org/en/download
+V=v26.x.y     # current LTS line (26 "Lithium", ABI 147) from https://nodejs.org/en/download
 mkdir -p ~/.local && cd "$(mktemp -d)"
 curl -fsSLO https://nodejs.org/dist/$V/node-$V-darwin-arm64.tar.gz
 curl -fsSLO https://nodejs.org/dist/$V/SHASUMS256.txt
@@ -191,7 +191,7 @@ Upgrade in place so the path (and therefore the FDA + Automation → Notes
 grants) is unchanged. These are prod-deploy actions: the user runs them.
 
 ```bash
-V=v24.x.y     # new LTS; download + verify exactly as in §0.0 (SHASUMS256 + team HX7739G8FX)
+V=v26.x.y     # new release on the prod LTS line; download + verify exactly as in §0.0 (SHASUMS256 + team HX7739G8FX)
 mv -f ~/.local/node ~/.local/node.prev
 mv -f node-$V-darwin-arm64 ~/.local/node          # the verified, extracted tarball
 ~/.local/node/bin/node --version
@@ -581,7 +581,7 @@ prod-deploy actions). Never print `EnvironmentVariables` values.
 1. **Install node** at `~/.local/node` (§0.0), verified.
 2. **Clone + build:**
    ```bash
-   mkdir -p ~/.local/opt && git clone <origin-url> ~/.local/opt/meal-planner
+   mkdir -p ~/.local/opt && git clone https://github.com/jonbackhaus/meal-planner.git ~/.local/opt/meal-planner
    cd ~/.local/opt/meal-planner && PATH="$HOME/.local/node/bin:$PATH" pnpm install --frozen-lockfile && pnpm build && pnpm build:native
    ```
 3. **Full Disk Access** for `~/.local/node/bin/node` (§0.1 step 1); Automation →
@@ -611,8 +611,8 @@ prod-deploy actions). Never print `EnvironmentVariables` values.
    (`plutil -extract EnvironmentVariables.PATH raw -o - "$P"`; that one key only).
 7. **Probe twice** (§0.1 steps 3–4): `~/.local/opt/meal-planner/scripts/tcc-probe/run.sh`
    — answer the prompts on the first run; all steps `OK` and fast on the second.
-8. **Start:** `launchctl bootstrap gui/$(id -u) "$P"` (or
-   `launchctl kickstart -k gui/$(id -u)/com.backhaus.meal-planner`).
+8. **Start:** `launchctl bootstrap gui/$(id -u) "$P"` (the job was booted out
+   in step 4, so `kickstart` has nothing to restart).
 9. **Verify:** `launchctl list | grep com.backhaus.meal-planner` shows a PID, and
    a fresh `~/.local/share/meal-planner/data/backups/session-*.sqlite` exists in
    the **new** dir. Check `sqlite3 ~/.local/share/meal-planner/data/meal-planner.prod.sqlite
