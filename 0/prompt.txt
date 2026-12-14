@@ -1,0 +1,9 @@
+What's your recommendation on prod? I'm thinking an install under `~/.local/`
+
+---
+
+Single directory. Only change to proposal is to install node to `~/.local/node/` (instead of "node-prod")
+
+---
+
+Yes
