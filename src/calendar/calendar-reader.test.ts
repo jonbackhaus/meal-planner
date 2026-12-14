@@ -121,6 +121,17 @@ describe("readCalendarEvents", () => {
     ).rejects.toThrow(/timed out/i);
   });
 
+  it("maps a timeout through the disclaim wrapper (code 143, no signal) to the timeout error", async () => {
+    // ekreader's responsibility-disclaim wrapper (bd c91) catches SIGTERM,
+    // forwards it to its child and exits 128+15, so execFile reports
+    // killed=true with code 143 rather than signal="SIGTERM".
+    mockEkreaderFailure("Command failed", { killed: true, code: 143 });
+
+    await expect(
+      readCalendarEvents({ start: WEEK_START, end: WEEK_END }),
+    ).rejects.toThrow(/timed out/i);
+  });
+
   it("maps ekreader exit code 3 (TCC denial) to a clear, actionable error mentioning the grant, not a hang", async () => {
     mockEkreaderFailure("Command failed with exit code 3", { code: 3 });
 

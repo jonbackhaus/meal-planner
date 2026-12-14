@@ -24,22 +24,32 @@ if ProcessInfo.processInfo.environment[disclaimEnv] == nil,
   setenv(disclaimEnv, "1", 1)
   var cargs: [UnsafeMutablePointer<CChar>?] = CommandLine.arguments.map { strdup($0) } + [nil]
   var pid: pid_t = 0
+  // Forward termination (the daemon kills ekreader on timeout) to the child.
+  // Installed BEFORE the spawn so no signal can orphan the child. SIGKILL can't
+  // be forwarded: keep calendar-reader's execFile killSignal at SIGTERM.
+  for sig in [SIGTERM, SIGINT, SIGHUP] {
+    signal(sig, SIG_IGN)
+    let src = DispatchSource.makeSignalSource(signal: sig, queue: .global())
+    src.setEventHandler {
+      if pid > 0 { kill(pid, sig) }
+      exit(128 + sig)
+    }
+    src.resume()
+    _ = Unmanaged.passRetained(src as AnyObject)
+  }
   let rc = posix_spawn(&pid, selfPath, nil, &attr, &cargs, environ)
   posix_spawnattr_destroy(&attr)
   guard rc == 0 else {
     FileHandle.standardError.write(Data("ekreader: disclaim spawn failed (\(rc))\n".utf8))
     exit(4)
   }
-  // Forward termination (the daemon kills ekreader on timeout) to the child.
-  for sig in [SIGTERM, SIGINT, SIGHUP] {
-    signal(sig, SIG_IGN)
-    let src = DispatchSource.makeSignalSource(signal: sig, queue: .global())
-    src.setEventHandler { kill(pid, sig); exit(128 + sig) }
-    src.resume()
-    _ = Unmanaged.passRetained(src as AnyObject)
-  }
   var status: Int32 = 0
-  while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
+  var w: pid_t
+  repeat { w = waitpid(pid, &status, 0) } while w == -1 && errno == EINTR
+  guard w == pid else {
+    FileHandle.standardError.write(Data("ekreader: waitpid failed (errno \(errno))\n".utf8))
+    exit(4)
+  }
   let code = (status & 0x7f) == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)
   exit(code)
 }
