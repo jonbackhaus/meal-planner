@@ -3,6 +3,57 @@
 import EventKit
 import Foundation
 
+// Disclaim TCC responsibility (bead ekd). Spawned by node, ekreader's Calendars
+// request is attributed to the *responsible* process (node). A hardened-runtime
+// node (official nodejs.org build) lacks the calendars entitlement, so tccd
+// refuses even to prompt. Re-spawn ourselves with responsibility disclaimed so
+// TCC checks ekreader's own stable signature + embedded Info.plist instead.
+// responsibility_spawnattrs_setdisclaim is private libquarantine/libsystem API,
+// widely used by terminals/launchers for exactly this.
+@_silgen_name("responsibility_spawnattrs_setdisclaim")
+func responsibility_spawnattrs_setdisclaim(
+  _ attrs: UnsafeMutablePointer<posix_spawnattr_t?>, _ disclaim: Int32) -> Int32
+
+let disclaimEnv = "EKREADER_DISCLAIMED"
+if ProcessInfo.processInfo.environment[disclaimEnv] == nil,
+  let selfPath = Bundle.main.executablePath
+{
+  var attr: posix_spawnattr_t? = nil
+  posix_spawnattr_init(&attr)
+  _ = responsibility_spawnattrs_setdisclaim(&attr, 1)
+  setenv(disclaimEnv, "1", 1)
+  var cargs: [UnsafeMutablePointer<CChar>?] = CommandLine.arguments.map { strdup($0) } + [nil]
+  var pid: pid_t = 0
+  // Forward termination (the daemon kills ekreader on timeout) to the child.
+  // Installed BEFORE the spawn so no signal can orphan the child. SIGKILL can't
+  // be forwarded: keep calendar-reader's execFile killSignal at SIGTERM.
+  for sig in [SIGTERM, SIGINT, SIGHUP] {
+    signal(sig, SIG_IGN)
+    let src = DispatchSource.makeSignalSource(signal: sig, queue: .global())
+    src.setEventHandler {
+      if pid > 0 { kill(pid, sig) }
+      exit(128 + sig)
+    }
+    src.resume()
+    _ = Unmanaged.passRetained(src as AnyObject)
+  }
+  let rc = posix_spawn(&pid, selfPath, nil, &attr, &cargs, environ)
+  posix_spawnattr_destroy(&attr)
+  guard rc == 0 else {
+    FileHandle.standardError.write(Data("ekreader: disclaim spawn failed (\(rc))\n".utf8))
+    exit(4)
+  }
+  var status: Int32 = 0
+  var w: pid_t
+  repeat { w = waitpid(pid, &status, 0) } while w == -1 && errno == EINTR
+  guard w == pid else {
+    FileHandle.standardError.write(Data("ekreader: waitpid failed (errno \(errno))\n".utf8))
+    exit(4)
+  }
+  let code = (status & 0x7f) == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)
+  exit(code)
+}
+
 let args = CommandLine.arguments
 guard args.count >= 3 else {
   FileHandle.standardError.write(Data("usage: ekreader <startISO> <endISO> [name ...]\n".utf8))

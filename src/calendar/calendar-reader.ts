@@ -23,6 +23,10 @@ import { fileURLToPath } from "node:url";
  *
  * **TCC grant now keys on the `native/ekreader` binary, not `node`** — see
  * RUNBOOK §0.1 item 3 / §8.1.
+ * `ekreader` disclaims TCC responsibility on launch (re-spawns itself), so the
+ * grant keys on its own signing identity regardless of which node launched it;
+ * required because a hardened-runtime node (official nodejs.org build, bd ekd)
+ * cannot obtain Calendars for a child.
  *
  * **Scope — allowlist-scoped by default caller, all-calendars if omitted
  * (ADR-0004 D1, amended bead swl):** callers pass `calendarNames`

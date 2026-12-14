@@ -52,6 +52,11 @@ The daemon needs three macOS **TCC** (Transparency, Consent & Control) grants:
    `MP_EKREADER_SIGN_IDENTITY`) and embeds an `Info.plist` usage description
    (without it macOS auto-denies silently), so the grant **survives rebuilds**;
    only an OS upgrade drops it. Grant the bare binary, never a `.app` wrapper.
+   `ekreader` also disclaims TCC responsibility on launch (it re-spawns itself
+   via `posix_spawn` + `responsibility_spawnattrs_setdisclaim`), so the grant keys
+   on its own signing identity regardless of which `node` launched it; this is
+   required because a hardened-runtime node (official nodejs.org build, bd `ekd`)
+   cannot obtain Calendars for a child (bd `c91`).
    Degrade-safe: with `calendar.enabled=false` (the default) or an
    ungranted/failed read (native EventKit denies **fast**, no hang), the daemon
    falls back to the static cook-night count and alerts `#agent-alerts` once
@@ -563,7 +568,9 @@ deliberately, and **grant the TCC first** or it silently degrades.
    pnpm build && pnpm build:native
    ```
    TCC keys on the exact `native/ekreader` binary (bead ob8 — this grant no
-   longer targets `node`). Grant it **in the daemon's context** with the launchd
+   longer targets `node`). `ekreader` disclaims
+   TCC responsibility by re-spawning itself, so this holds even under a hardened
+   official-build node (bd `ekd`/`c91`). Grant it **in the daemon's context** with the launchd
    probe (§0.1) — a foreground run of `ekreader` or `readCalendarEvents` grants
    only your terminal and does **not** carry to the launchd daemon on macOS 27:
    ```bash
