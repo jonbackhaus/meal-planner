@@ -36,93 +36,101 @@ pnpm test           # sanity: full suite green
 
 ### 0.1 macOS permissions (TCC) — grant before first run
 
-Reading Apple Notes needs two separate macOS **TCC** (Transparency, Consent &
-Control) grants, applied to **the process that runs the daemon** — the `node`
-binary launchd executes (from `which node`; see §7), or your terminal app when
-you run `pnpm sync` / `pnpm dev` by hand:
+The daemon needs three macOS **TCC** (Transparency, Consent & Control) grants:
 
 1. **Automation → Notes** — `osascript`/JXA controlling Notes.app (how
-   `readNotes` reads note bodies). System Settings → **Privacy & Security →
-   Automation** → find the daemon's app/binary → enable the **Notes** toggle.
-2. **Full Disk Access** — reading `NoteStore.sqlite` directly (how the NoteStore
-   hashtag read works, `q95.13`). System Settings → **Privacy & Security → Full
-   Disk Access** → **＋** → add the daemon's `node` binary (⌘⇧G to type the
-   absolute path) → enable its toggle.
+   `readNotes` reads note bodies).
+2. **Full Disk Access** — reading `NoteStore.sqlite` directly (the NoteStore
+   hashtag read, `q95.13`) and the Notes group container. Granted to the
+   daemon's **`node` binary at its resolved path** (see below).
 3. **Calendars** (v2.0+, only if `calendar.enabled=true`) — the compiled
-   **native EventKit** helper (`native/ekreader`, built by `pnpm build:native`;
-   how `readCalendarEvents`, `src/calendar/calendar-reader.ts`, reads events
-   for ADR-0004's calendar capacity classification; bead ob8 replaced the
-   original `osascript`/JXA backend). This grant targets **`native/ekreader`
-   itself, not the daemon's `node` binary**. To grant it, **run the binary
-   once from a foreground session** — `native/ekreader "$(date -u +%FT%TZ)"
-   "$(date -u -v+7d +%FT%TZ)" "Family Schedule" "Appointments"` — which raises
-   the "…would like to access your Calendars" prompt (its embedded
-   `Info.plist` `NSCalendarsFullAccessUsageDescription` is what makes a bare
-   CLI promptable at all — without it macOS auto-denies silently); click
-   **Allow**. It then prints the events as JSON. (It will also appear under
-   System Settings → **Privacy & Security → Calendars** where it can be
-   toggled, but the run-once prompt is the reliable trigger for a bare binary.)
-   **The grant carries to the headless launchd daemon** and **survives
-   rebuilds**: `pnpm build:native` signs the binary with a stable Apple
-   Development certificate (`--identifier com.backhaus.meal-planner.ekreader`,
-   overridable via `MP_EKREADER_SIGN_IDENTITY`), so TCC keys on the stable
-   designated requirement (identifier + team), not a per-build ad-hoc hash —
-   **no re-grant after a recompile** (verified 2026-07-25: bead ob8/12p — grant
-   granted once interactively then read the live calendar under a launchd
-   LaunchAgent, both direct-exec and via `node`). Node itself needs no
-   Calendars grant.
+   **native EventKit** helper `native/ekreader` (built by `pnpm build:native`;
+   how `readCalendarEvents`, `src/calendar/calendar-reader.ts`, reads events).
+   This grant targets **`native/ekreader` itself, not `node`**. `pnpm
+   build:native` signs it with a stable Apple Development certificate
+   (`--identifier com.backhaus.meal-planner.ekreader`, overridable via
+   `MP_EKREADER_SIGN_IDENTITY`) and embeds an `Info.plist` usage description
+   (without it macOS auto-denies silently), so the grant **survives rebuilds**;
+   only an OS upgrade drops it. Grant the bare binary, never a `.app` wrapper.
    Degrade-safe: with `calendar.enabled=false` (the default) or an
-   ungranted/failed read (native EventKit denies **fast**, no hang), the
-   daemon falls back to the static v1.0 cook-night count and alerts
-   `#agent-alerts` once (ADR-0004 D6) — it never fails the Sunday post, so
-   this grant is only needed once you opt a deployment into the v2.0 calendar
-   feature.
+   ungranted/failed read (native EventKit denies **fast**, no hang), the daemon
+   falls back to the static cook-night count and alerts `#agent-alerts` once
+   (ADR-0004 D6).
 
-**Why this must happen before/at first run, not lazily:** the very first
-`osascript` Notes access raises a **one-time permission dialog**, and **launchd
-has no UI to answer it** — under launchd the prompt cannot be shown, so the read
-either silently returns nothing or the blocked dialog **hangs `osascript`**
-(a hang vector for the trigger watchdog, `bd6.11`; the read is also bounded by
-`notes-reader`'s `READ_TIMEOUT_MS`). Trigger and answer the prompt **once in the
-foreground first** so the grant is recorded before launchd ever runs:
+**Foreground grants do not carry to the daemon.** TCC keys on the *responsible
+process*. Running `pnpm sync`, `native/ekreader`, or `osascript` from a terminal
+grants the **terminal's** identity, not launchd → `node`; on macOS 27 the daemon
+then still fails (Notes `-1743`, ekreader "Calendars access not granted") even
+though the same command works in your shell (proven twice: bd `uzt`, bd `17g`).
+Launchd has no UI of its own, so the prompts must be raised from a job launched
+**by launchd, with the same `node`** the daemon uses. That is what the probe
+does.
 
-```bash
-# From the checkout, with config/secrets in the env (§3–§4). Answer "OK" when
-# macOS prompts to let the terminal/node control Notes, then confirm rows exist.
-pnpm sync
-```
+**Grant + verify with the launchd probe** (`scripts/tcc-probe/`, bd `jvr`):
 
-If the daemon runs under a **different** binary path than the terminal you
-grant here (launchd uses `which node`'s absolute path, not your shell), grant
-that exact binary too — TCC keys on the binary/bundle identity, so a new path
-is an ungranted path.
+1. **Full Disk Access first.** System Settings → **Privacy & Security → Full
+   Disk Access** → **＋** → add the daemon's `node` at its **resolved** path
+   (⌘⇧G to type it). `/opt/homebrew/bin/node` is a symlink; TCC wants the real
+   Cellar path, e.g. `/opt/homebrew/Cellar/node/26.14.0_2/bin/node`. The probe
+   prints it as `node (real)`; run it once to read the path, add it, then
+   continue.
+2. **Build the helper** (if `calendar.enabled=true`): `pnpm build:native`.
+3. **Run the probe:**
+   ```bash
+   scripts/tcc-probe/run.sh
+   ```
+   It renders a throwaway LaunchAgent (`com.backhaus.tcc-probe`, `RunAtLoad`,
+   **no** `KeepAlive`) whose `ProgramArguments[0]` is the same `node` as the
+   live daemon plist (only that key is read; falls back to
+   `/opt/homebrew/bin/node`), bootstraps it, waits for it to finish, prints this
+   run's lines from `logs/tcc-probe.log`, and boots it out. The probe job does
+   three steps, each logged as `STEP OK|FAIL <ms>`:
+   - `FDA` — lists the Notes group container.
+   - `Notes` — `osascript -l JavaScript 'Application("Notes").notes.length'`
+     (Automation → Notes).
+   - `ekreader` — `native/ekreader <startISO> <endISO>` (Calendars).
+   **Answer each macOS prompt** that appears (Allow). A `FAIL` on the first run
+   is expected when its prompt was not yet answered.
+4. **Run it a second time** to prove no prompt remains. The timing is the tell:
+   a prompt-free step finishes in **tens of ms** (e.g. Notes ~140ms, ekreader
+   ~25ms); a step that blocked on a prompt takes **seconds** (e.g. 2713ms /
+   1751ms). All three steps `OK` and fast means the grants are in place for the
+   daemon's context. If any step still `FAIL`s, fix that toggle in System
+   Settings (Automation → Notes, Full Disk Access, Calendars) and re-run.
+
+Do this **before** the first real run: under launchd a prompt cannot be shown,
+so an ungranted read either returns nothing or hangs `osascript` (a hang vector
+for the trigger watchdog, `bd6.11`; the read is also bounded by `notes-reader`'s
+`READ_TIMEOUT_MS`).
 
 ### 0.2 Re-verify after every macOS update
 
 **A macOS upgrade can reset or drop these TCC grants**, and a **new node binary
-path** (a Homebrew/`nvm` upgrade that moves `node`) reads as a brand-new,
-ungranted process. Either turns the next weekly sync into a **silent or hanging
-no-op** with the daemon otherwise looking healthy. After any OS update (or node
-upgrade), **re-verify before trusting the next Sunday**:
+path** (a Homebrew upgrade moves the resolved Cellar path, e.g.
+`/opt/homebrew/Cellar/node/26.14.0_2/bin/node`) reads as a brand-new, ungranted
+process: **Full Disk Access must be re-added for the new resolved path**. Either
+turns the next weekly sync into a **silent or hanging no-op** with the daemon
+otherwise looking healthy. After any OS update (or node upgrade), **re-verify
+before trusting the next Sunday** by re-running the probe (§0.1 steps 1–4):
 
 ```bash
-pnpm sync            # should read your recipe corpus and print total>0
+scripts/tcc-probe/run.sh     # all three steps OK, each in tens of ms
 ```
 
-- If it **reads 0 notes while the index already holds recipes**, the daemon now
+- Do **not** use a foreground `pnpm sync` or a terminal-run `native/ekreader`
+  as the check: it exercises the terminal's grants, not the daemon's, and can
+  pass while launchd fails.
+- If the daemon reads **0 notes while the index already holds recipes**, it
   **alerts loudly** to `#agent-alerts` + the local log (proceed + alert,
-  `fkg.7`) instead of silently planning against a stale index — treat that alert
-  as "re-check Automation + Full Disk Access", not "the corpus is empty".
-- Re-confirm both toggles in System Settings are still enabled for the daemon's
-  current `node` binary; re-run the foreground `pnpm sync` to re-trigger the
-  prompt if a grant was dropped.
-- If `calendar.enabled=true` (v2.0+), the **Calendars** grant from §0.1 item 3
-  (on `native/ekreader`, not `node`) can still be dropped by an **OS upgrade** —
-  a dropped grant degrades to the static cook-night count + a one-time
-  `#agent-alerts` alert (ADR-0004 D6) rather than a hang or failed post; re-grant
-  by re-triggering the prompt in the foreground (run the binary once, §0.1 item
-  3). A `pnpm build:native` recompile does **not** drop it — the stable-cert
-  signature keeps the same designated requirement across rebuilds (bead ob8/12p).
+  `fkg.7`) instead of silently planning against a stale index — treat that
+  alert as "re-run the probe and re-check Automation + Full Disk Access", not
+  "the corpus is empty".
+- If `calendar.enabled=true` (v2.0+), the **Calendars** grant (on
+  `native/ekreader`, not `node`) can be dropped by an **OS upgrade** — a dropped
+  grant degrades to the static cook-night count + a one-time `#agent-alerts`
+  alert (ADR-0004 D6) rather than a hang or failed post. Re-grant by re-running
+  the probe and answering the prompt. A `pnpm build:native` recompile does
+  **not** drop it (stable-cert designated requirement, bead ob8/12p).
 
 ### 0.3 Apple-schema-change risk  · `bd fkg.7`
 
@@ -411,8 +419,8 @@ a weekly run is non-fatal (proceed + alert to `#agent-alerts`) — including a
 now alerts loudly as a likely TCC/permission loss rather than passing silently
 (`fkg.7`; grant/re-verify in [§0.1](#01-macos-permissions-tcc--grant-before-first-run)/[§0.2](#02-re-verify-after-every-macos-update)).
 
-> This first `pnpm sync` is also where the macOS **Automation → Notes** and
-> **Full Disk Access** prompts fire — if it reads nothing, do
+> A foreground `pnpm sync` grants only your terminal's identity, not the
+> daemon's. If it (or the daemon) reads nothing, do the launchd probe in
 > [§0.1](#01-macos-permissions-tcc--grant-before-first-run) first; it is almost
 > never a planner bug.
 
@@ -554,24 +562,18 @@ deliberately, and **grant the TCC first** or it silently degrades.
    pnpm build && pnpm build:native
    ```
    TCC keys on the exact `native/ekreader` binary (bead ob8 — this grant no
-   longer targets `node`), same rule as the Notes Full-Disk-Access/Automation
-   grants (§0.1 item 3). Trigger the prompt with a foreground read from the
-   checkout, click **Allow** (or enable it under
-   **System Settings → Privacy & Security → Calendars**):
+   longer targets `node`). Grant it **in the daemon's context** with the launchd
+   probe (§0.1) — a foreground run of `ekreader` or `readCalendarEvents` grants
+   only your terminal and does **not** carry to the launchd daemon on macOS 27:
    ```bash
-   set -a; source ./meal-planner.env; set +a          # or your env source
-   node -e 'import("./dist/calendar/calendar-reader.js").then(async m => { \
-     const s=new Date(), e=new Date(s.getTime()+7*864e5); \
-     console.log((await m.readCalendarEvents({start:s,end:e})).length, "events"); })'
+   scripts/tcc-probe/run.sh      # answer the Calendars prompt, then run it again
    ```
-   A count returned in well under a second (not a permission-denied error)
-   means the grant is in place — native EventKit is millisecond-fast and
-   fails closed immediately on denial, unlike the retired JXA backend's
-   60s+ hang. The grant **carries to the headless launchd daemon** (verified
-   bead ob8/12p, 2026-07-25) and **survives rebuilds** — `pnpm build:native`
-   signs with a stable cert (designated requirement = identifier + team), so a
-   recompile keeps the same TCC identity. Only an **OS upgrade** can drop it;
-   re-trigger the prompt the same way if so.
+   The `ekreader` step `OK` in tens of ms on the second run (not
+   "Calendars access not granted") means the grant is in place — native
+   EventKit is millisecond-fast and fails closed immediately on denial. The
+   grant **survives rebuilds** — `pnpm build:native` signs with a stable cert
+   (designated requirement = identifier + team), so a recompile keeps the same
+   TCC identity. Only an **OS upgrade** can drop it; re-run the probe if so.
 
 2. **Set the calendar vars in the plist** (uncomment the v2.0 block in your
    local copy):
