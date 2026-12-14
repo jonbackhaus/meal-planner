@@ -82,7 +82,8 @@ does.
    It renders a throwaway LaunchAgent (`com.backhaus.tcc-probe`, `RunAtLoad`,
    **no** `KeepAlive`) whose `ProgramArguments[0]` is the same `node` as the
    live daemon plist (only that key is read; falls back to
-   `/opt/homebrew/bin/node`), bootstraps it, waits for it to finish, prints this
+   `/opt/homebrew/bin/node`; set `TCC_PROBE_NODE=<path>` to probe a different
+   node), bootstraps it, waits for it to finish, prints this
    run's lines from `logs/tcc-probe.log`, and boots it out. The probe job does
    three steps, each logged as `STEP OK|FAIL <ms>`:
    - `FDA` — lists the Notes group container.

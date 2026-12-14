@@ -11,14 +11,15 @@ DOMAIN="gui/$(id -u)"
 DAEMON_PLIST="$HOME/Library/LaunchAgents/com.backhaus.meal-planner.plist"
 LOG="$ROOT/logs/tcc-probe.log"
 
-# Same node the daemon uses. Read ONLY ProgramArguments.0 (the plist holds a secret).
-NODE=""
-if [ -f "$DAEMON_PLIST" ]; then
+# Same node the daemon uses (override with TCC_PROBE_NODE=<path>).
+# Read ONLY ProgramArguments.0 (the plist holds a secret).
+NODE="${TCC_PROBE_NODE:-}"
+if [ -z "$NODE" ] && [ -f "$DAEMON_PLIST" ]; then
   NODE="$(plutil -extract ProgramArguments.0 raw -o - "$DAEMON_PLIST" 2>/dev/null || true)"
 fi
 [ -n "$NODE" ] || NODE=/opt/homebrew/bin/node
 [ -x "$NODE" ] || { echo "node not executable: $NODE" >&2; exit 1; }
-REAL_NODE="$(/usr/bin/python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$NODE")"
+REAL_NODE="$("$NODE" -p "require('fs').realpathSync(process.execPath)")"
 echo "node (plist): $NODE"
 echo "node (real):  $REAL_NODE   <- Full Disk Access must be granted to THIS path"
 
