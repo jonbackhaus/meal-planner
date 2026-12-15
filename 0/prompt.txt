@@ -1,0 +1,21 @@
+/session-begin
+
+---
+
+Walk me through 3re
+
+---
+
+One more thing: I removed all the old "node" entries from FDA before executing the runbook to clean up our testing entries. Craft a throwaway script to test the dev deployment, with the expectation that it will require me to add the Homebrew node to FDA and potentially prompt for access.
+
+---
+
+I added the FDA entry before running the test script to explicitly avoid having it fail
+
+---
+
+Can we close 3re now? I was under the impression that 17g covered Sunday's run check?
+
+---
+
+/session-end
