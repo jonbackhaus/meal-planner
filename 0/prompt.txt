@@ -1,0 +1,9 @@
+/session-begin
+
+---
+
+One correction: the failures are being properly broadcast to the "meal-plan-alerts" Slack channel -- I just wasn't doing a good job of engaging on those alerts. That's a human failure; not a system one.
+
+---
+
+/autopilot Implement cwf
