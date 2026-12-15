@@ -12,6 +12,7 @@ import { meteredLlmClient } from "./cost/metered-llm-client.js";
 import { handleBootFailure } from "./daemon/boot-failure-guard.js";
 import { runDaemon } from "./daemon/daemon.js";
 import { makeHeartbeat } from "./daemon/heartbeat.js";
+import { assertNativeAbi } from "./daemon/native-abi-guard.js";
 import { withTimeout } from "./daemon/with-timeout.js";
 import { getScaffoldVersion } from "./lib/version.js";
 import { createLlmClient } from "./llm/agent-sdk-client.js";
@@ -779,6 +780,10 @@ export let resetRevisionPause: ((weekKey: string) => void) | undefined;
 
 export async function main(): Promise<void> {
   console.log(`meal-planner daemon starting (version ${getScaffoldVersion()})`);
+
+  // Earliest possible: a native-module ABI mismatch (cwf) should fail here
+  // with a clear message, not as a dlopen error later.
+  assertNativeAbi();
 
   const config = loadConfig();
   // Validates dev/prod-sensitive settings (channel ID, SQLite path, etc.) at
