@@ -1,3 +1,4 @@
+import type { WeekPlan } from "../planner/select.js";
 import type { RevisionHandler } from "../slack/inbound-router.js";
 import type { RevisionResult } from "./revision.js";
 import type { SessionStore } from "./session-store.js";
@@ -44,10 +45,18 @@ import type { SessionStore } from "./session-store.js";
  * `serializeRevisionHandler`/`guardOnRevised` below.
  */
 export interface RevisionCoordinator {
-  /** True once `supersede(weekKey)` has been called for this week -- permanent for the life of the process (a week's session never un-supersedes). */
+  /** True once `supersede(weekKey)` has been called for this week, until a regenerate/reset calls `reopen`. */
   isSuperseded(weekKey: string): boolean;
   /** Marks `weekKey` superseded (ADR 0007 D4: approval wins). Idempotent -- safe to call more than once, e.g. on a soft-commit re-approval. */
   supersede(weekKey: string): void;
+  /**
+   * Accepts revisions again after a regenerate/reset replaced the plan (bd
+   * meal-planner-uq3), but only for replies sent after `at`: an older reply
+   * still pending (debounced or queued) was about the replaced plan.
+   */
+  reopen(weekKey: string, at: Date): void;
+  /** True when a reply with this Slack `ts` predates the week's last `reopen`. */
+  isStale(weekKey: string, messageTs: string | undefined): boolean;
   /**
    * Runs `fn` exclusively for `weekKey`: if another `runExclusive` call for
    * the SAME `weekKey` is still pending, this one queues behind it (FIFO);
@@ -60,6 +69,7 @@ export interface RevisionCoordinator {
 
 export function createRevisionCoordinator(): RevisionCoordinator {
   const superseded = new Set<string>();
+  const reopenedAt = new Map<string, number>();
   const queues = new Map<string, Promise<void>>();
 
   return {
@@ -68,6 +78,14 @@ export function createRevisionCoordinator(): RevisionCoordinator {
     },
     supersede(weekKey: string): void {
       superseded.add(weekKey);
+    },
+    reopen(weekKey: string, at: Date): void {
+      superseded.delete(weekKey);
+      reopenedAt.set(weekKey, at.getTime());
+    },
+    isStale(weekKey: string, messageTs: string | undefined): boolean {
+      const cutoff = reopenedAt.get(weekKey);
+      return cutoff !== undefined && Number(messageTs) * 1000 <= cutoff;
     },
     runExclusive<T>(weekKey: string, fn: () => Promise<T>): Promise<T> {
       const prior = queues.get(weekKey) ?? Promise.resolve();
@@ -133,6 +151,13 @@ export function serializeRevisionHandler(
         if (deps.coordinator.isSuperseded(reply.weekKey)) {
           logger.log(
             `[revision-coordinator] week ${reply.weekKey} already superseded by approval; skipping revision`,
+          );
+          return;
+        }
+
+        if (deps.coordinator.isStale(reply.weekKey, reply.event.ts)) {
+          logger.log(
+            `[revision-coordinator] reply for week ${reply.weekKey} predates its regenerate/reset; skipping revision`,
           );
           return;
         }
@@ -203,7 +228,7 @@ export interface OnRevisedGuardDeps {
  * definition a successful post.
  */
 export function guardOnRevised(
-  downstream: (result: RevisionResult) => Promise<void> | void,
+  downstream: (result: RevisionResult) => Promise<WeekPlan>,
   deps: OnRevisedGuardDeps,
 ): (result: RevisionResult) => Promise<void> {
   const logger = deps.logger ?? console;
@@ -217,7 +242,8 @@ export function guardOnRevised(
       return;
     }
 
-    await downstream(result);
+    // The plan actually posted: differs from `revisedPlan` after a repair.
+    const postedPlan = await downstream(result);
 
     if (deps.coordinator.isSuperseded(result.weekKey)) {
       logger.log(
@@ -227,8 +253,8 @@ export function guardOnRevised(
     }
 
     deps.sessionStore.update(result.weekKey, {
-      working_plan: result.revisedPlan,
-      last_posted_plan: result.revisedPlan,
+      working_plan: postedPlan,
+      last_posted_plan: postedPlan,
       updated_at: now().toISOString(),
     });
   };

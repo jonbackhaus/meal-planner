@@ -45,13 +45,13 @@ function event(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
 }
 
 const EXPECTED_DATES = [
-  ["2026-08-02", "Sunday"],
   ["2026-08-03", "Monday"],
   ["2026-08-04", "Tuesday"],
   ["2026-08-05", "Wednesday"],
   ["2026-08-06", "Thursday"],
   ["2026-08-07", "Friday"],
   ["2026-08-08", "Saturday"],
+  ["2026-08-09", "Sunday"],
 ];
 
 describe("assembleNightSchedule", () => {
@@ -236,8 +236,8 @@ describe("assembleNightSchedule", () => {
 
   it("buckets an all-day event correctly across a DST fall-back boundary (2026-11-01, America/Chicago)", () => {
     // DST ends 2026-11-01 (clocks fall back 2am CDT -> 1am CST), making that
-    // local calendar day 25 hours long. weekKey "2026-11-01" is itself a
-    // Sunday, so night 0 == the transition day.
+    // local calendar day 25 hours long. The plan week posted
+    // Sunday 2026-10-25 ends on it (night 6).
     // Local midnight Nov1 (CDT, -05:00) -> local midnight Nov2 (CST, -06:00).
     const allDayOnTransitionDay = event({
       calendarName: "Family",
@@ -248,7 +248,7 @@ describe("assembleNightSchedule", () => {
     });
 
     const schedule = assembleNightSchedule({
-      weekKey: "2026-11-01",
+      weekKey: "2026-10-25",
       timezone: TIMEZONE,
       calendarConfig: CALENDAR_CONFIG,
       events: [allDayOnTransitionDay],
@@ -258,8 +258,8 @@ describe("assembleNightSchedule", () => {
     expect(byDate.get("2026-11-01")?.date).toBe("2026-11-01");
     expect(byDate.get("2026-11-01")?.weekday).toBe("Sunday");
     expect(byDate.get("2026-11-01")?.capacity).toBe("NONE"); // transition day: covered
-    expect(byDate.get("2026-11-02")?.weekday).toBe("Monday");
-    expect(byDate.get("2026-11-02")?.capacity).toBe("FULL"); // day after: untouched
+    expect(byDate.get("2026-10-31")?.weekday).toBe("Saturday");
+    expect(byDate.get("2026-10-31")?.capacity).toBe("FULL"); // day before: untouched
   });
 });
 

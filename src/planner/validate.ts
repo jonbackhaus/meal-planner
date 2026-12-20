@@ -606,7 +606,7 @@ export function validateWeekPlan(
   plan: WeekPlan,
   pools: Pools,
   cfg: ValidatePlanConfig,
-  input?: PlannerInput,
+  input?: Pick<PlannerInput, "night_schedule">,
 ): ValidationIssue[] {
   const schedule = input?.night_schedule ?? [];
   return [

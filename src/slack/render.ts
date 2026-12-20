@@ -25,7 +25,7 @@ import type { PrepUnit } from "../planner/select.js";
  *
  * ADR 0005 D4 dual-mode render: when at least one meal carries a non-null
  * `day` (ISO date, ADR 0005 D2), the render groups meals into day-ordered
- * sections Monday->Sunday, each annotated with its `NightCapacitySchedule`
+ * sections in date order, each annotated with its `NightCapacitySchedule`
  * capacity (when supplied) and any matching prep note (ADR 0004 D5). When
  * every meal has `day: null` (a v1.0 plan, or the ADR 0004 D6 degraded
  * no-calendar path), the render falls back UNCHANGED to the v1.0 unordered
@@ -162,18 +162,6 @@ function renderSection(
   return [`*${heading}*`, ...meals.map(renderMeal)].join("\n\n");
 }
 
-/**
- * Monday-first weekday index (0=Monday..6=Sunday) for an ISO calendar date
- * (`YYYY-MM-DD`), used only to ORDER day sections Monday->Sunday (ADR 0005
- * D4) — not tied to any particular timezone, since a date-only ISO string
- * has no time component to shift across a zone boundary. Luxon's own
- * `weekday` getter is already Monday=1..Sunday=7, so this is a direct
- * reindex.
- */
-function mondayFirstIndex(isoDate: string): number {
-  return DateTime.fromISO(isoDate).weekday - 1;
-}
-
 /** Full weekday name (e.g. `"Monday"`) derived from an ISO calendar date. */
 function weekdayLabel(isoDate: string): string {
   return DateTime.fromISO(isoDate).toFormat("cccc");
@@ -217,7 +205,7 @@ function renderPrepNote(unit: PrepUnit): string | undefined {
   return `    ↳ ${description} — prep ${prepDay} → serve ${serveDay}`;
 }
 
-/** One Monday->Sunday-ordered day section's merged rendering inputs. */
+/** One date-ordered day section's merged rendering inputs. */
 interface DaySectionInput {
   date: string;
   weekday: string;
@@ -226,7 +214,7 @@ interface DaySectionInput {
 }
 
 /**
- * Builds the Monday->Sunday-ordered list of day sections (ADR 0005 D4) by
+ * Builds the date-ordered list of day sections (ADR 0005 D4) by
  * merging `plan.meals` (keyed by their `day`) with `nightSchedule` (when
  * supplied — the capacity/weekday-name source of truth). Every date that
  * has either a placed meal or a `nightSchedule` entry is a candidate; a
@@ -273,9 +261,7 @@ function buildDaySections(
     }
   }
 
-  return [...entries.values()].sort(
-    (a, b) => mondayFirstIndex(a.date) - mondayFirstIndex(b.date),
-  );
+  return [...entries.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** Renders one day section: `*Weekday* annotation`, then the meal bullet + any prep note. */
@@ -308,8 +294,8 @@ function renderDaySection(
 }
 
 /**
- * Renders the day-ordered (Monday->Sunday) blocks (ADR 0005 D4). Returns one
- * block string per day section, in Monday->Sunday order; the caller joins
+ * Renders the day-ordered blocks (ADR 0005 D4). Returns one
+ * block string per day section, in date order; the caller joins
  * them (and the header/summary) the same way the v1.0 slot-sectioned render
  * does.
  */
@@ -331,7 +317,7 @@ function renderDayOrderedBlocks(
  * optional `summary` as a short intro line, then either:
  *
  * - **Day-ordered mode** (ADR 0005 D4) — when at least one meal has a
- *   non-null `day`: one section per day, Monday->Sunday, each with its
+ *   non-null `day`: one section per day, in date order, each with its
  *   weekday label, a capacity annotation (from `options.nightSchedule` when
  *   supplied), the meal, and any matching prep note (from `options.prep`).
  * - **v1.0 fallback** (unchanged) — when every meal has `day: null` (a

@@ -1,5 +1,8 @@
 import { DateTime } from "luxon";
-import type { WeekKey } from "../orchestrator/week-key.js";
+import {
+  PLAN_WEEK_START_OFFSET_DAYS,
+  type WeekKey,
+} from "../orchestrator/week-key.js";
 
 /**
  * Open-Meteo → week-level `temperature_band` (ADR-0003 A1, bd `bgb`).
@@ -95,10 +98,12 @@ function planWeekDateRange(
   weekKey: WeekKey,
   timezone: string,
 ): { start: string; end: string } {
-  const sunday = DateTime.fromISO(weekKey, { zone: timezone }).startOf("day");
+  const firstDay = DateTime.fromISO(weekKey, { zone: timezone })
+    .startOf("day")
+    .plus({ days: PLAN_WEEK_START_OFFSET_DAYS });
   return {
-    start: sunday.toFormat("yyyy-MM-dd"),
-    end: sunday.plus({ days: 6 }).toFormat("yyyy-MM-dd"),
+    start: firstDay.toFormat("yyyy-MM-dd"),
+    end: firstDay.plus({ days: 6 }).toFormat("yyyy-MM-dd"),
   };
 }
 

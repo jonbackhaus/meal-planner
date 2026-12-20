@@ -56,15 +56,15 @@ function fakeSessionStore(rows: Record<string, Session>): {
 
 /**
  * The REAL `RevisionCoordinator` (`./revision-coordinator.js`), with
- * `supersede` wrapped in a `vi.fn` spy and `runExclusive` calls recorded --
+ * `reopen` wrapped in a `vi.fn` spy and `runExclusive` calls recorded --
  * mirrors `regenerate.test.ts`'s `spiedCoordinator` exactly.
  */
 function spiedCoordinator() {
   const real = createRevisionCoordinator();
-  const supersede = vi.fn(real.supersede);
+  const reopen = vi.fn(real.reopen);
   const runExclusiveCalls: string[] = [];
   return {
-    supersede,
+    reopen,
     runExclusive<T>(weekKey: string, fn: () => Promise<T>): Promise<T> {
       runExclusiveCalls.push(weekKey);
       return real.runExclusive(weekKey, fn);
@@ -110,7 +110,7 @@ describe("resetWeek", () => {
     });
   });
 
-  it("supersedes any in-flight targeted revision as its first action (reuses B4 RevisionCoordinator)", async () => {
+  it("reopens the week to revisions (bd meal-planner-uq3)", async () => {
     const { store } = fakeSessionStore({ [WEEK]: session() });
     const coordinator = spiedCoordinator();
     const { slack } = fakeSlack();
@@ -122,7 +122,24 @@ describe("resetWeek", () => {
       channelId: "C123",
     });
 
-    expect(coordinator.supersede).toHaveBeenCalledWith(WEEK);
+    expect(coordinator.reopen).toHaveBeenCalledWith(WEEK, expect.any(Date));
+  });
+
+  it("leaves a COMMITTED week closed to revisions (ADR 0007 D4)", async () => {
+    const { store } = fakeSessionStore({
+      [WEEK]: session({ status: "committed" }),
+    });
+    const coordinator = spiedCoordinator();
+    const { slack } = fakeSlack();
+
+    await resetWeek(WEEK, {
+      sessionStore: store,
+      coordinator,
+      slack,
+      channelId: "C123",
+    });
+
+    expect(coordinator.reopen).not.toHaveBeenCalled();
   });
 
   it("goes through the coordinator's single-writer serialization (runExclusive keyed by weekKey)", async () => {

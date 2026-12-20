@@ -27,7 +27,7 @@ import type { PrepUnit, SelectedMeal } from "./select.js";
  *      the week's earliest night). `validate.ts` rule 5 tolerates a null
  *      `prep_date` (unplaced), so this never fabricates an invalid ordering.
  *
- * `schedule` is assumed already chronologically ordered (Sunday..Saturday,
+ * `schedule` is assumed already chronologically ordered (earliest first,
  * `assembleNightSchedule`'s own construction order) — each tier's `.find`
  * therefore naturally returns the EARLIEST match without a separate sort.
  *
