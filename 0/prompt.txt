@@ -1,0 +1,9 @@
+/session-start
+
+---
+
+yes, close 17g and start the 4sr check
+
+---
+
+Fix the bugs as recommended. Also check the scheduling in the Slack announcement. The plan has Sunday at the end of the week but based on the calendar notes, it looks like the calendar information was based on today (this Sunday) instead of next Sunday.
