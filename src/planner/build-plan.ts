@@ -270,6 +270,7 @@ export async function buildPlan(
     currentSeason: cfg.season,
     temperatureBand: temperatureBand ?? undefined,
     maxPairedSides: cfg.maxPairedSides,
+    quickActiveMax: cfg.quickActiveMax,
   });
 
   const plan = await selectValidatedPlan(
