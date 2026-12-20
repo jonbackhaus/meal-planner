@@ -280,6 +280,13 @@ export function attachEventRouter(
         return;
       }
 
+      // Our own thread posts (plans, confirmations) echo back as events. They
+      // are not family replies: forwarding them would make every posted
+      // revision trigger another one.
+      if (event.bot_id) {
+        return;
+      }
+
       const session = options.sessionStore.getByThreadTs(threadTs);
       if (!session) {
         logger.log(
