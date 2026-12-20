@@ -1,3 +1,4 @@
+import { DateTime } from "luxon";
 import type { NightSchedule } from "../calendar/night-schedule.js";
 import type { PrepUnit, SelectedMeal } from "./select.js";
 
@@ -13,7 +14,8 @@ import type { PrepUnit, SelectedMeal } from "./select.js";
  * `validate.ts` rule 3 uses, `meal.flags.includes("do-ahead")`) with a
  * non-null assigned `day`, produces ONE `PrepUnit` whose `serve_date` is
  * that meal's `day` and whose `prep_date` is the earliest suitable EARLIER
- * night in `schedule`, chosen by this exact preference order (D5):
+ * night in `schedule`, at most `MAX_PREP_LEAD_DAYS` before serving, chosen by
+ * this exact preference order (D5):
  *
  *   1. the earliest NONE ("leftover") night before `serve_date`;
  *   2. else the earliest weekend (Sat/Sun) night before `serve_date`,
@@ -43,6 +45,10 @@ import type { PrepUnit, SelectedMeal } from "./select.js";
  * `derive-slots.ts`'s and `validate.ts`'s own private sets, duplicated here
  * per the same convention rather than exporting a two-string constant. */
 const WEEKEND_WEEKDAYS = new Set(["Saturday", "Sunday"]);
+
+/** Longest gap between prep and serving: prepped meat and cooked rice don't
+ * keep for most of a week, so the earliest night overall is not a safe pick. */
+const MAX_PREP_LEAD_DAYS = 2;
 
 function choosePrepDate(earlierNights: NightSchedule): string | null {
   const noneNight = earlierNights.find((night) => night.capacity === "NONE");
@@ -99,7 +105,12 @@ export function placePrepUnits(
     }
 
     const serveDate = meal.day;
-    const earlierNights = schedule.filter((night) => night.date < serveDate);
+    const earliestPrep = DateTime.fromISO(serveDate)
+      .minus({ days: MAX_PREP_LEAD_DAYS })
+      .toFormat("yyyy-MM-dd");
+    const earlierNights = schedule.filter(
+      (night) => night.date >= earliestPrep && night.date < serveDate,
+    );
 
     units.push({
       description: describePrep(meal),
