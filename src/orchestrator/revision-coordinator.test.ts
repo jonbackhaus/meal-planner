@@ -351,13 +351,43 @@ describe("serializeRevisionHandler", () => {
     // wrapper's finally block.
     expect(store.get("2026-07-12")?.status).toBe("committed");
   });
+
+  it("after reopen: drops a reply sent before it, accepts one sent after, even if the week had been approved (bd meal-planner-uq3)", async () => {
+    const { store } = fakeSessionStore({ "2026-07-12": session() });
+    const coordinator = createRevisionCoordinator();
+    const onReply = vi.fn(async () => {});
+    const handler = serializeRevisionHandler(
+      { onReply },
+      {
+        sessionStore: store,
+        coordinator,
+        logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      },
+    );
+    const at = (ts: string) =>
+      threadReply({ event: { ...threadReply().event, ts } });
+
+    coordinator.supersede("2026-07-12");
+    coordinator.reopen("2026-07-12", new Date(2_000_000));
+
+    await handler.onReply(at("1999.0001"));
+    expect(onReply).not.toHaveBeenCalled();
+
+    await handler.onReply(at("2001.0001"));
+    expect(onReply).toHaveBeenCalledTimes(1);
+
+    // A later approval still closes the week.
+    coordinator.supersede("2026-07-12");
+    await handler.onReply(at("2002.0001"));
+    expect(onReply).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("guardOnRevised", () => {
   it("writes working_plan back onto the session row when not superseded", async () => {
     const { store, update } = fakeSessionStore({ "2026-07-12": session() });
     const coordinator = createRevisionCoordinator();
-    const downstream = vi.fn(async () => {});
+    const downstream = vi.fn(async (r: RevisionResult) => r.revisedPlan);
 
     const guarded = guardOnRevised(downstream, {
       sessionStore: store,
@@ -378,11 +408,25 @@ describe("guardOnRevised", () => {
     });
   });
 
+  it("stores the plan that was actually posted when a repair changed it", async () => {
+    const { store } = fakeSessionStore({ "2026-07-12": session() });
+    const repaired = { week_key: "2026-07-12", meals: [], summary: "repaired" };
+
+    const guarded = guardOnRevised(async () => repaired, {
+      sessionStore: store,
+      coordinator: createRevisionCoordinator(),
+    });
+    await guarded(revisionResult());
+
+    expect(store.get("2026-07-12")?.working_plan).toEqual(repaired);
+    expect(store.get("2026-07-12")?.last_posted_plan).toEqual(repaired);
+  });
+
   it("drops the result WITHOUT calling downstream when already superseded before it runs", async () => {
     const { store, update } = fakeSessionStore({ "2026-07-12": session() });
     const coordinator = createRevisionCoordinator();
     coordinator.supersede("2026-07-12");
-    const downstream = vi.fn(async () => {});
+    const downstream = vi.fn(async (r: RevisionResult) => r.revisedPlan);
     const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
     const guarded = guardOnRevised(downstream, {
@@ -409,10 +453,11 @@ describe("guardOnRevised", () => {
     const coordinator = createRevisionCoordinator();
     let downstreamRan = false;
 
-    const downstream = vi.fn(async () => {
+    const downstream = vi.fn(async (r: RevisionResult) => {
       // Approval lands WHILE the revision's validate+post is in flight.
       coordinator.supersede("2026-07-12");
       downstreamRan = true;
+      return r.revisedPlan;
     });
     const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn() };
 

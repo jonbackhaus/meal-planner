@@ -58,19 +58,19 @@ function fakeSessionStore(rows: Record<string, Session>): {
 
 /**
  * The REAL `RevisionCoordinator` (`./revision-coordinator.js`), with
- * `supersede` wrapped in a `vi.fn` spy and `runExclusive` calls recorded into
+ * `reopen` wrapped in a `vi.fn` spy and `runExclusive` calls recorded into
  * `runExclusiveCalls` (a plain `vi.fn` around a GENERIC method loses its
  * generic signature -- TS then rejects assigning it back to
  * `RevisionCoordinator["runExclusive"]` -- so this records calls by hand
- * instead) -- avoids re-implementing the coordinator's FIFO-mutex/supersede
+ * instead) -- avoids re-implementing the coordinator's FIFO-mutex/reopen
  * semantics in a hand-rolled fake.
  */
 function spiedCoordinator() {
   const real = createRevisionCoordinator();
-  const supersede = vi.fn(real.supersede);
+  const reopen = vi.fn(real.reopen);
   const runExclusiveCalls: string[] = [];
   return {
-    supersede,
+    reopen,
     runExclusive<T>(weekKey: string, fn: () => Promise<T>): Promise<T> {
       runExclusiveCalls.push(weekKey);
       return real.runExclusive(weekKey, fn);
@@ -129,7 +129,7 @@ describe("regenerateWeek", () => {
     expect(alert).not.toHaveBeenCalled();
   });
 
-  it("supersedes any in-flight targeted revision as its first action (ADR-0007 D4-style)", async () => {
+  it("reopens the week to revisions (bd meal-planner-uq3)", async () => {
     const { store } = fakeSessionStore({ [WEEK]: session() });
     const coordinator = spiedCoordinator();
     const { slack } = fakeSlack();
@@ -143,7 +143,7 @@ describe("regenerateWeek", () => {
       alert: vi.fn(async () => {}),
     });
 
-    expect(coordinator.supersede).toHaveBeenCalledWith(WEEK);
+    expect(coordinator.reopen).toHaveBeenCalledWith(WEEK, expect.any(Date));
   });
 
   it("goes through the coordinator's single-writer serialization (runExclusive keyed by weekKey)", async () => {

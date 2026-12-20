@@ -259,13 +259,14 @@ describe("renderPlan", () => {
 
   describe("day-ordered render (ADR 0005 D4)", () => {
     // A real week: Sunday 2026-07-26 .. Saturday 2026-08-01.
-    const SUN = "2026-07-26";
+    const POSTING_SUN = "2026-07-26";
     const MON = "2026-07-27";
     const TUE = "2026-07-28";
     const WED = "2026-07-29";
     const THU = "2026-07-30";
     const FRI = "2026-07-31";
     const SAT = "2026-08-01";
+    const SUN = "2026-08-02";
 
     function night(
       date: string,
@@ -276,16 +277,16 @@ describe("renderPlan", () => {
     }
 
     const fullWeekSchedule: NightSchedule = [
-      night(SUN, "Sunday"),
       night(MON, "Monday"),
       night(TUE, "Tuesday", "QUICK"),
       night(WED, "Wednesday"),
       night(THU, "Thursday", "NONE"),
       night(FRI, "Friday"),
       night(SAT, "Saturday"),
+      night(SUN, "Sunday"),
     ];
 
-    it("orders meals Monday->Sunday by their ISO day, with weekday labels derived from the date", () => {
+    it("orders meals by their ISO date (Monday -> the following Sunday), with weekday labels derived from the date", () => {
       const output = renderPlan(
         plan([
           meal({ recipe_id: "sun-1", title: "Sunday Meal", day: SUN }),
@@ -362,7 +363,7 @@ describe("renderPlan", () => {
         {
           description: "marinate the chicken",
           serve_date: TUE,
-          prep_date: SUN,
+          prep_date: POSTING_SUN,
         },
       ];
 
@@ -393,8 +394,8 @@ describe("renderPlan", () => {
     });
 
     it("place-prep -> render end-to-end: a do-ahead meal's real placement shows a prep note under its serve night, and an unplaceable one shows none (bd meal-planner-468.2 + 468.3)", () => {
-      // Tuesday's do-ahead meal has two earlier nights (Sun, Mon); Sunday is
-      // the earliest weekend night, so placePrepUnits places prep there.
+      // Monday is the only night before Tuesday in this schedule, so
+      // placePrepUnits places Tuesday's prep there.
       const tueDoAhead: SelectedMeal = {
         slot_type: "constrained",
         recipe_id: "tue-do-ahead",
@@ -404,13 +405,13 @@ describe("renderPlan", () => {
         flags: ["do-ahead"],
         rationale: "make-ahead comfort food",
       };
-      // Sunday's do-ahead meal has NO earlier night in the schedule at all,
+      // Monday's do-ahead meal has NO earlier night in the schedule at all,
       // so placePrepUnits leaves its prep_date null (unplaceable).
-      const sunDoAhead: SelectedMeal = {
+      const monDoAhead: SelectedMeal = {
         slot_type: "constrained",
-        recipe_id: "sun-do-ahead",
-        title: "Sunday Do-Ahead Stew",
-        day: SUN,
+        recipe_id: "mon-do-ahead",
+        title: "Monday Do-Ahead Stew",
+        day: MON,
         veg: { kind: "inherent" },
         flags: ["do-ahead"],
         rationale: "make-ahead comfort food",
@@ -418,7 +419,7 @@ describe("renderPlan", () => {
 
       // Real placement (bd meal-planner-468.2) — not a hand-built PrepUnit.
       const placedPrep = placePrepUnits(
-        [tueDoAhead, sunDoAhead],
+        [tueDoAhead, monDoAhead],
         fullWeekSchedule,
       );
 
@@ -431,11 +432,11 @@ describe("renderPlan", () => {
           recipe: recipe("tue-do-ahead", { title: "Tuesday Do-Ahead Chili" }),
         }),
         meal({
-          recipe_id: "sun-do-ahead",
-          title: "Sunday Do-Ahead Stew",
-          day: SUN,
+          recipe_id: "mon-do-ahead",
+          title: "Monday Do-Ahead Stew",
+          day: MON,
           flags: ["do-ahead"],
-          recipe: recipe("sun-do-ahead", { title: "Sunday Do-Ahead Stew" }),
+          recipe: recipe("mon-do-ahead", { title: "Monday Do-Ahead Stew" }),
         }),
       ]);
 
@@ -445,17 +446,15 @@ describe("renderPlan", () => {
       });
 
       // Tuesday's placed prep note lands under the SERVE night (Tuesday),
-      // not the prep night (Sunday).
+      // not the prep night (Monday).
       const tueIdx = output.indexOf("*Tuesday*");
       const wedIdx = output.indexOf("*Wednesday*");
-      expect(output.slice(tueIdx, wedIdx)).toContain("prep Sun → serve Tue");
+      expect(output.slice(tueIdx, wedIdx)).toContain("prep Mon → serve Tue");
 
-      // Sunday's meal has no earlier night to place onto, so its prep unit
-      // stays unplaced (prep_date: null) and renders no prep note anywhere,
-      // including under its own serve night (last section, Monday->Sunday
-      // order means Sunday's section runs to the end of the output).
-      const sunIdx = output.indexOf("*Sunday*");
-      expect(output.slice(sunIdx)).not.toContain("↳");
+      // Monday's meal has no earlier night to place onto, so its prep unit
+      // stays unplaced (prep_date: null) and renders no prep note.
+      const monIdx = output.indexOf("*Monday*");
+      expect(output.slice(monIdx, tueIdx)).not.toContain("↳");
     });
 
     it("falls back to the unordered v1.0 slot-typed render when every meal has day: null", () => {
@@ -477,7 +476,9 @@ describe("renderPlan", () => {
       // crash, and not render blank days.
       const output = renderPlan(plan([wn, we]), {
         nightSchedule: fullWeekSchedule,
-        prep: [{ description: "prep", serve_date: TUE, prep_date: SUN }],
+        prep: [
+          { description: "prep", serve_date: TUE, prep_date: POSTING_SUN },
+        ],
       });
 
       expect(output).toContain("*Weeknights*");

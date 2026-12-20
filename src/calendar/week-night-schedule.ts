@@ -1,6 +1,9 @@
 import { DateTime } from "luxon";
 import type { CalendarConfig, CookNights } from "../config/config.js";
-import type { WeekKey } from "../orchestrator/week-key.js";
+import {
+  PLAN_WEEK_START_OFFSET_DAYS,
+  type WeekKey,
+} from "../orchestrator/week-key.js";
 import type {
   CalendarEvent,
   CalendarReaderOptions,
@@ -75,8 +78,8 @@ export interface GetWeekNightScheduleDeps {
 
 /** Offsets (days from the anchor Sunday) treated as weeknights (Mon-Fri). */
 const WEEKNIGHT_OFFSETS = [1, 2, 3, 4, 5];
-/** Offsets (days from the anchor Sunday) treated as weekend nights (Sun, Sat). */
-const WEEKEND_OFFSETS = [0, 6];
+/** Offsets (days from the anchor Sunday) treated as weekend nights (Sat, and the FOLLOWING Sun). */
+const WEEKEND_OFFSETS = [6, 7];
 
 function nightAt(weekKey: WeekKey, timezone: string, offset: number): Night {
   const local = DateTime.fromISO(weekKey, { zone: timezone }).plus({
@@ -124,10 +127,12 @@ function planWeekRange(
   weekKey: WeekKey,
   timezone: string,
 ): { start: Date; end: Date } {
-  const sunday = DateTime.fromISO(weekKey, { zone: timezone }).startOf("day");
+  const firstNight = DateTime.fromISO(weekKey, { zone: timezone })
+    .startOf("day")
+    .plus({ days: PLAN_WEEK_START_OFFSET_DAYS });
   return {
-    start: sunday.toJSDate(),
-    end: sunday.plus({ days: 7 }).toJSDate(),
+    start: firstNight.toJSDate(),
+    end: firstNight.plus({ days: 7 }).toJSDate(),
   };
 }
 

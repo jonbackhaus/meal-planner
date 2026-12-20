@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LlmClient, LlmResult } from "../llm/llm-client.js";
 import type { SelectedMeal, WeekPlan } from "../planner/select.js";
-import type { ValidatePlanConfig } from "../planner/validate.js";
 import type { Recipe } from "../recipe-mcp/schema.js";
 import type { RevisionResult } from "./revision.js";
 import {
   buildRevisionRepairPrompt,
   createRevisionPostHandler,
   type RevisionSlackClient,
+  type RevisionValidateConfig,
 } from "./revision-post.js";
 
 /**
@@ -74,7 +74,7 @@ function revisionResult(
   };
 }
 
-const cfg: ValidatePlanConfig = { slots: { constrained: 1, relaxed: 0 } };
+const cfg: RevisionValidateConfig = {};
 
 function fakeRecipeStore(
   recipes: Record<string, Recipe>,
@@ -150,6 +150,67 @@ describe("createRevisionPostHandler", () => {
     expect(logger.warn).toHaveBeenCalled();
     expect(postMessage).toHaveBeenCalledTimes(1);
     expect(postMessage.mock.calls[0][0].text).toContain("Veggie Chili");
+  });
+
+  describe("validates against the plan being revised (bd meal-planner-91m)", () => {
+    // Calendar-derived week: 2 constrained + 1 relaxed, all dated.
+    const source = weekPlan([
+      meal({ recipe_id: "r1", day: "2026-07-13" }),
+      meal({ recipe_id: "r2", day: "2026-07-14" }),
+      meal({ recipe_id: "r3", day: "2026-07-19", slot_type: "relaxed" }),
+    ]);
+    const recipes = Object.fromEntries(
+      // r4 is too slow for a quick night: an explicit request still wins.
+      ["r1", "r2", "r3", "r4"].map((id) => [
+        id,
+        recipe(id, {
+          time: { active: 55, total: 60, prep: 10, confidence: 0.9 },
+        }),
+      ]),
+    );
+    const run = (revised: WeekPlan, ...repairs: string[]) => {
+      const { slack, postMessage } = fakeSlack();
+      const llm = makeFakeLlm(...repairs);
+      const handler = createRevisionPostHandler({
+        getRecipe: fakeRecipeStore(recipes),
+        llm,
+        validateConfig: { maxPairedSides: 2 },
+        slack,
+        channelId: "C123",
+        logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      });
+      const done = handler(
+        revisionResult({ sourcePlan: source, revisedPlan: revised }),
+      );
+      return { done, llm, postMessage };
+    };
+    const swapTuesday = (day: string | null) =>
+      weekPlan([
+        source.meals[0],
+        meal({ recipe_id: "r4", day }),
+        source.meals[2],
+      ]);
+
+    it("accepts a swap on a dated plan without a repair", async () => {
+      const { done, llm, postMessage } = run(swapTuesday("2026-07-14"));
+      await done;
+      expect(llm.runQuery).not.toHaveBeenCalled();
+      expect(postMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it("repairs a day outside the plan and returns the repaired plan", async () => {
+      const good = swapTuesday("2026-07-14");
+      const { done } = run(swapTuesday("2026-07-28"), JSON.stringify(good));
+      await expect(done).resolves.toEqual(good);
+    });
+
+    it("still rejects a missing day or a changed meal count", async () => {
+      for (const bad of [swapTuesday(null), weekPlan([source.meals[0]])]) {
+        const { done, postMessage } = run(bad, JSON.stringify(bad));
+        await expect(done).rejects.toThrow("plan validation failed");
+        expect(postMessage).not.toHaveBeenCalled();
+      }
+    });
   });
 
   it("throws PlanValidationError (never posts) when the plan is STILL invalid after the one repair", async () => {

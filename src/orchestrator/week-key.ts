@@ -33,6 +33,13 @@ export interface WeekKeyConfig {
   triggerTime: string;
 }
 
+/**
+ * Days from the anchor Sunday (`week_key`, the day the plan is POSTED) to the
+ * first night the plan covers. The plan is for the week AHEAD: Monday through
+ * the following Sunday, so the posting Sunday itself is not a planned night.
+ */
+export const PLAN_WEEK_START_OFFSET_DAYS = 1;
+
 const TRIGGER_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 function parseTriggerTime(triggerTime: string): {

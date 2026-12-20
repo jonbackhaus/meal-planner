@@ -2,6 +2,7 @@ import type {
   CalendarEvent,
   CalendarReaderOptions,
 } from "../calendar/calendar-reader.js";
+import type { NightSchedule } from "../calendar/night-schedule.js";
 import { toNightCapacitySchedule } from "../calendar/night-schedule.js";
 import { getWeekNightSchedule } from "../calendar/week-night-schedule.js";
 import type { CalendarConfig, WeatherConfig } from "../config/config.js";
@@ -297,7 +298,16 @@ export async function buildPlan(
   // suitable night off the SAME `schedule` slots was derived from. Attached
   // BEFORE enrich so `enrichPlan`'s existing `plan.prep` passthrough (see
   // enrich.ts) carries it onto the returned `EnrichedWeekPlan` unchanged.
-  const planWithPrep = { ...plan, prep: placePrepUnits(plan.meals, schedule) };
+  // The posting Sunday (`weekKey`) is the day before the first planned night:
+  // not a cook night, but the natural prep day, so it is offered here only.
+  const prepNights: NightSchedule = [
+    { date: weekKey, weekday: "Sunday", capacity: "FULL", blocking_events: [] },
+    ...schedule,
+  ];
+  const planWithPrep = {
+    ...plan,
+    prep: placePrepUnits(plan.meals, prepNights),
+  };
 
   const enriched = await enrichPlan(planWithPrep, {
     getRecipe: deps.getRecipe,

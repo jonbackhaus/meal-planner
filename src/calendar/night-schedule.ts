@@ -1,6 +1,9 @@
 import { DateTime } from "luxon";
 import type { CalendarConfig } from "../config/config.js";
-import type { WeekKey } from "../orchestrator/week-key.js";
+import {
+  PLAN_WEEK_START_OFFSET_DAYS,
+  type WeekKey,
+} from "../orchestrator/week-key.js";
 import type { CalendarEvent } from "./calendar-reader.js";
 import {
   type Capacity,
@@ -262,7 +265,8 @@ function blockingEventsForNight(
 
 /**
  * Assembles the 7-night `NightSchedule` (ADR-0004 D4) for the plan week
- * anchored at `options.weekKey`: Sunday..Saturday, each with its
+ * anchored at `options.weekKey`: the Monday after that anchor Sunday through
+ * the following Sunday (`PLAN_WEEK_START_OFFSET_DAYS`), each with its
  * `classifyNightCapacity` verdict and `blocking_events`.
  */
 export function assembleNightSchedule(
@@ -273,7 +277,7 @@ export function assembleNightSchedule(
 
   const nights: Night[] = [];
   for (let i = 0; i < NIGHTS_PER_WEEK; i++) {
-    const local = sunday.plus({ days: i });
+    const local = sunday.plus({ days: PLAN_WEEK_START_OFFSET_DAYS + i });
     const date = local.toJSDate();
 
     const nightEvents = eventsForNight(events, date, timezone);

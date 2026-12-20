@@ -16,17 +16,12 @@ import { transition } from "./state-machine.js";
  * keeping any already-accepted (committed) revision untouched.
  *
  * Three steps, exactly per the ratified design:
- *  1. Supersede/cancel any in-flight revision + clear the debounce/
- *     coordinator state -- reuses B4's `RevisionCoordinator.supersede`
- *     (`./revision-coordinator.js`), the SAME mechanism `regenerateWeek`
- *     (`./regenerate.js`) calls first for exactly the same reason: a late
- *     revision result that lands after this must not overwrite what reset
- *     just reverted to (`guardOnRevised`'s own supersede check already
- *     covers that), and any still-pending debounced burst
- *     (`./revision-debounce.js`) that later flushes finds the week
- *     superseded and is dropped by `serializeRevisionHandler`/
- *     `guardOnRevised` without this module needing to touch the debounce
- *     module's internal pending-burst map directly.
+ *  1. Run inside `RevisionCoordinator.runExclusive`
+ *     (`./revision-coordinator.js`), so no revision is mid-flight, then
+ *     `reopen` the week: a still-pending debounced burst
+ *     (`./revision-debounce.js`) from before the reset is dropped by
+ *     `serializeRevisionHandler` when it flushes, and later replies revise
+ *     the reverted plan.
  *  2. `working_plan = last_posted_plan`.
  *  3. Post a brief in-thread confirmation (a NEW reply, never an edit).
  *     Unlike `./regenerate.js` (which reuses `./revision-post.js`'s
@@ -60,7 +55,7 @@ export interface ResetWeekDeps {
   /** Only the two methods this handler needs -- keeps it decoupled from the full `SessionStore` surface (matches `regenerate.ts`'s own narrowing convention). */
   sessionStore: Pick<SessionStore, "get" | "update">;
   /** B4's single-writer serialization + supersede signal (`./revision-coordinator.js`) -- shared with the revision/regenerate chain so approval/regenerate/revision/reset never race the same row. */
-  coordinator: Pick<RevisionCoordinator, "supersede" | "runExclusive">;
+  coordinator: Pick<RevisionCoordinator, "reopen" | "runExclusive">;
   /** Slack client + target channel for the in-thread confirmation reply (`./revision-post.js`'s `RevisionSlackClient`, reused as-is). */
   slack: RevisionSlackClient;
   channelId: string;
@@ -125,13 +120,6 @@ export async function resetWeek(
   const now = deps.now ?? (() => new Date());
 
   await deps.coordinator.runExclusive(weekKey, async () => {
-    // Cancel any in-flight targeted revision FIRST, exactly like
-    // ../orchestrator/regenerate.ts's regenerateWeek: a late revision result
-    // that lands after this must not overwrite the reverted plan
-    // (guardOnRevised's own supersede check covers that), and any pending
-    // debounced burst that later flushes is dropped the same way.
-    deps.coordinator.supersede(weekKey);
-
     const before: Session | null = deps.sessionStore.get(weekKey);
     if (!before) {
       logger.warn(`[reset] no session row for week ${weekKey}; ignoring`);
@@ -162,6 +150,12 @@ export async function resetWeek(
       { working_plan: before.last_posted_plan },
       now().toISOString(),
     );
+    // runExclusive means no revision is mid-flight here; drop replies still
+    // pending from before the revert, accept later ones. A committed week
+    // stays closed to revisions (ADR 0007 D4).
+    if (to === "suggested") {
+      deps.coordinator.reopen(weekKey, now());
+    }
 
     await postResetConfirmation(threadTs, {
       slack: deps.slack,

@@ -1,3 +1,5 @@
+import { DateTime } from "luxon";
+import type { NightSchedule } from "../calendar/night-schedule.js";
 import type { LlmClient } from "../llm/llm-client.js";
 import { type EnrichedWeekPlan, enrichPlan } from "../planner/enrich.js";
 import type { Pools } from "../planner/pools.js";
@@ -104,6 +106,46 @@ async function buildRevisionValidationPools(
   }
 
   return { weeknight, weekend, sides };
+}
+
+/** The static part of a revision's validation config; the rest comes from the plan being revised. */
+export type RevisionValidateConfig = Omit<
+  ValidatePlanConfig,
+  "slots" | "calendarEnabled" | "quickActiveMax"
+>;
+
+/**
+ * What a revision is validated against (bd meal-planner-91m): the plan it
+ * mutates. Slot counts and nights come from `sourcePlan` itself, because the
+ * static `cookNights` counts and an absent night schedule reject every week
+ * that was planned from the real calendar. Nights are marked FULL: capacity was
+ * already weighed at generation, and an explicit family request outranks the
+ * quick-night ceiling.
+ */
+function revisionValidationTarget(
+  sourcePlan: WeekPlan,
+  base: RevisionValidateConfig,
+): { config: ValidatePlanConfig; input: { night_schedule: NightSchedule } } {
+  const { meals } = sourcePlan;
+  const days = meals.flatMap((meal) => (meal.day === null ? [] : [meal.day]));
+  const constrained = meals.filter(
+    (meal) => meal.slot_type === "constrained",
+  ).length;
+  return {
+    config: {
+      ...base,
+      slots: { constrained, relaxed: meals.length - constrained },
+      calendarEnabled: days.length > 0 && days.length === meals.length,
+    },
+    input: {
+      night_schedule: days.map((date) => ({
+        date,
+        weekday: DateTime.fromISO(date).toFormat("cccc"),
+        capacity: "FULL",
+        blocking_events: [],
+      })),
+    },
+  };
 }
 
 /**
@@ -232,11 +274,10 @@ export interface RevisionPostDeps {
    */
   llm: LlmClient;
   /**
-   * Slot counts + optional overrides `validateWeekPlan` needs — the SAME
-   * config generation validates against (`Config`'s slots/quickActiveMax/
-   * maxPairedSides/calendarEnabled).
+   * The config-level overrides `validateWeekPlan` needs; slot counts and
+   * nights come from the plan being revised (`revisionValidationTarget`).
    */
-  validateConfig: ValidatePlanConfig;
+  validateConfig: RevisionValidateConfig;
   /** Slack client + target channel for the new thread reply. */
   slack: RevisionSlackClient;
   channelId: string;
@@ -259,13 +300,20 @@ export interface RevisionPostDeps {
  */
 export function createRevisionPostHandler(
   deps: RevisionPostDeps,
-): (result: RevisionResult) => Promise<void> {
+): (result: RevisionResult) => Promise<WeekPlan> {
   const logger = deps.logger ?? console;
 
-  return async (result: RevisionResult): Promise<void> => {
+  return async (result: RevisionResult): Promise<WeekPlan> => {
+    const { config, input } = revisionValidationTarget(
+      result.sourcePlan,
+      deps.validateConfig,
+    );
+    const validate = (candidate: WeekPlan, candidatePools: Pools) =>
+      validateWeekPlan(candidate, candidatePools, config, input);
+
     let plan = result.revisedPlan;
     let pools = await buildRevisionValidationPools(plan, deps.getRecipe);
-    let issues = validateWeekPlan(plan, pools, deps.validateConfig);
+    let issues = validate(plan, pools);
 
     if (issues.length > 0) {
       logger.warn(
@@ -280,7 +328,7 @@ export function createRevisionPostHandler(
       );
       plan = await llmSelectFromPrompt(repairPrompt, { llm: deps.llm });
       pools = await buildRevisionValidationPools(plan, deps.getRecipe);
-      issues = validateWeekPlan(plan, pools, deps.validateConfig);
+      issues = validate(plan, pools);
       if (issues.length > 0) {
         throw new PlanValidationError(issues);
       }
@@ -297,5 +345,6 @@ export function createRevisionPostHandler(
         `thread reply (ts=${ts}, thread_ts=${result.threadTs}); session row ` +
         "write-back (working_plan/under_revision) is bd meal-planner-3e2.5 (B4)'s job",
     );
+    return plan;
   };
 }

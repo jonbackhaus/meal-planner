@@ -84,13 +84,13 @@ describe("getWeekNightSchedule", () => {
 
     expect(schedule).toHaveLength(7);
     expect(schedule.map((n) => n.date)).toEqual([
-      "2026-08-02",
       "2026-08-03",
       "2026-08-04",
       "2026-08-05",
       "2026-08-06",
       "2026-08-07",
       "2026-08-08",
+      "2026-08-09",
     ]);
     const tuesday = schedule.find((n) => n.date === "2026-08-04");
     expect(tuesday?.capacity).toBe("NONE");
@@ -100,8 +100,8 @@ describe("getWeekNightSchedule", () => {
     // Passed the plan week's [start, end) range through to readEvents.
     expect(readEvents).toHaveBeenCalledTimes(1);
     const range = readEvents.mock.calls[0]?.[0] as CalendarReaderOptions;
-    expect(range.start.toISOString()).toBe("2026-08-02T05:00:00.000Z"); // 2026-08-02 00:00 CDT
-    expect(range.end.toISOString()).toBe("2026-08-09T05:00:00.000Z"); // 2026-08-09 00:00 CDT
+    expect(range.start.toISOString()).toBe("2026-08-03T05:00:00.000Z"); // Mon 2026-08-03 00:00 CDT
+    expect(range.end.toISOString()).toBe("2026-08-10T05:00:00.000Z"); // Mon 2026-08-10 00:00 CDT
   });
 
   it("scopes readEvents to the CalendarConfig.include allowlist names (bead swl)", async () => {
@@ -217,13 +217,13 @@ describe("getWeekNightSchedule", () => {
     const schedule = await getWeekNightSchedule(deps);
 
     expect(schedule).toHaveLength(5);
-    // Weeknights first (Mon-Wed), then weekend (Sun, Sat) per the anchor week.
+    // Weeknights first (Mon-Wed), then weekend (Sat, following Sun).
     expect(schedule.map((n) => n.weekday)).toEqual([
       "Monday",
       "Tuesday",
       "Wednesday",
-      "Sunday",
       "Saturday",
+      "Sunday",
     ]);
   });
 });

@@ -556,10 +556,10 @@ describe("buildPlan threads the NightSchedule into the selection prompt", () => 
       .prompt as string;
     // The static fallback (baseCfg.cookNights: 1 constrained + 1 relaxed)
     // anchors weekKey 2026-08-02 (Sunday) -> Monday (2026-08-03, weeknight)
-    // + Sunday itself (2026-08-02, weekend).
+    // + Saturday (2026-08-08, weekend).
     expect(prompt).toContain("SCHEDULE");
     expect(prompt).toContain("2026-08-03");
-    expect(prompt).toContain("2026-08-02");
+    expect(prompt).toContain("2026-08-08");
     expect(prompt).toContain("FULL");
     expect(prompt.toLowerCase()).toMatch(/iso date/);
   });
@@ -577,7 +577,7 @@ describe("buildPlan threads the NightSchedule into the selection prompt", () => 
         meal({
           recipe_id: "we-veg",
           slot_type: "relaxed",
-          day: "2026-08-02",
+          day: "2026-08-08",
         }),
       ],
     };
@@ -599,7 +599,7 @@ describe("buildPlan threads the NightSchedule into the selection prompt", () => 
     });
 
     expect(result.meals[0].day).toBe("2026-08-03");
-    expect(result.meals[1].day).toBe("2026-08-02");
+    expect(result.meals[1].day).toBe("2026-08-08");
   });
 });
 
@@ -629,7 +629,7 @@ describe("buildPlan attaches nightSchedule onto the returned plan", () => {
     expect(result.nightSchedule).toBeDefined();
     expect(result.nightSchedule).toHaveLength(2);
     const dates = result.nightSchedule?.map((night) => night.date) ?? [];
-    expect(dates).toContain("2026-08-02");
+    expect(dates).toContain("2026-08-08");
     expect(dates).toContain("2026-08-03");
     // Disabled-calendar static fallback (baseCfg): every night is FULL.
     expect(
@@ -690,7 +690,7 @@ describe("buildPlan attaches a COMPACT nightSchedule (bd meal-planner-0v7.8)", (
         meal({
           recipe_id: "we-veg",
           slot_type: "relaxed",
-          day: "2026-08-02",
+          day: "2026-08-09",
         }),
       ],
     };
@@ -732,9 +732,9 @@ describe("buildPlan places prep units before enrich/return", () => {
   it("attaches a placed PrepUnit for a do-ahead meal, reachable via result.prep", async () => {
     const search = fakeSearch();
     // baseCfg's D6 static fallback (weekKey 2026-08-02, cookNights 1+1)
-    // sizes the schedule to exactly Sun 2026-08-02 (relaxed/weekend) + Mon
+    // sizes the schedule to exactly Sat 2026-08-08 (relaxed/weekend) + Mon
     // 2026-08-03 (constrained/weeknight), both FULL (see the nightSchedule
-    // describe block above) — Sunday is the only earlier night Monday's
+    // describe block above) — the posting Sunday is the only earlier day Monday's
     // do-ahead meal can place onto.
     const plan: WeekPlan = {
       week_key: "2026-08-02",
@@ -748,7 +748,7 @@ describe("buildPlan places prep units before enrich/return", () => {
         meal({
           recipe_id: "we-veg",
           slot_type: "relaxed",
-          day: "2026-08-02",
+          day: "2026-08-08",
         }),
       ],
     };
@@ -1024,7 +1024,7 @@ describe("buildPlan threads calendarEnabled/quickActiveMax into day-rule validat
         meal({
           recipe_id: "we-veg",
           slot_type: "relaxed",
-          day: "2026-08-02",
+          day: "2026-08-09",
         }),
       ],
     };

@@ -48,13 +48,13 @@ import { createDebouncedRevisionHandler } from "./orchestrator/revision-debounce
 import {
   createRevisionPostHandler,
   type RevisionSlackClient,
+  type RevisionValidateConfig,
 } from "./orchestrator/revision-post.js";
 import { SessionStore } from "./orchestrator/session-store.js";
 import { buildPlan } from "./planner/build-plan.js";
 import type { EnrichedWeekPlan } from "./planner/enrich.js";
 import { seasonForDate } from "./planner/season.js";
 import { resolvePrepUnits } from "./planner/select.js";
-import type { ValidatePlanConfig } from "./planner/validate.js";
 import { TransformersEmbedder } from "./recipe-mcp/embedder.js";
 import { getRecipe } from "./recipe-mcp/get-recipe.js";
 import { readNotes } from "./recipe-mcp/notes-reader.js";
@@ -357,7 +357,7 @@ export interface RevisionSystemDeps {
   llm: LlmClient;
   getRecipe: (id: string) => Promise<Recipe | null>;
   /** The SAME deterministic slot/day/paired-side validation config generation validates against (`../planner/validate.js`). */
-  validateConfig: ValidatePlanConfig;
+  validateConfig: RevisionValidateConfig;
   slack: RevisionSlackClient;
   channelId: string;
   /** The three nested cost-cap guards (B5, ADR-0007 D5/D6/D7, SPEC §9.3). */
@@ -1003,15 +1003,10 @@ export async function main(): Promise<void> {
     coordinator: revisionCoordinator,
     llm: createLlmClient({ ...config, effort: revisionEffort }),
     getRecipe: getRecipeBound,
-    // Mirrors `rawBuildPlan`'s `selectValidatedPlan` config above -- a
-    // revision never adds/removes meals (see `buildRevisionPrompt`'s RULES),
-    // so the expected slot counts are the SAME static `cookNights` shape
-    // generation's own static/degraded fallback resolves to (ADR-0004 D6).
+    // Slot counts and nights come from the plan being revised
+    // (`revision-post.ts`'s `revisionValidationTarget`, bd meal-planner-91m).
     validateConfig: {
-      slots: config.cookNights,
       maxPairedSides: config.maxPairedSides,
-      quickActiveMax: config.quickActiveMax,
-      calendarEnabled: config.calendar.enabled,
     },
     slack: revisionSlack,
     channelId: profile.channelId,

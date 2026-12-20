@@ -41,11 +41,9 @@ import { transition } from "./state-machine.js";
  *    `committed -> suggested` edge added for this). `reRunWeek` refuses
  *    every non-`failed` row instead.
  *  - Goes through the SAME `RevisionCoordinator` single-writer serialization
- *    B4 built (`./revision-coordinator.js`) and calls `.supersede(weekKey)`
- *    as its very first action -- mirroring
- *    `../todoist-commit/approval-handler.ts`'s `onApprove` -- so it always
- *    wins over (and is never later overwritten by) any in-flight targeted
- *    revision.
+ *    B4 built (`./revision-coordinator.js`), so no targeted revision is
+ *    mid-flight while it runs, then calls `.reopen(weekKey)` so replies sent
+ *    before the new plan are dropped and later ones revise it.
  *  - Refuses on an already-`paused_cost` thread (ADR-0007 D6: only an
  *    explicit operator reset -- never a regenerate -- may clear a cost
  *    pause) and, when a `meter` is supplied, folds this cycle's own spend
@@ -66,7 +64,7 @@ export interface RegenerateWeekDeps {
   /** Only the two methods this handler needs -- keeps it decoupled from the full `SessionStore` surface (matches `revision-coordinator.ts`/`approval-handler.ts`'s own narrowing convention). */
   sessionStore: Pick<SessionStore, "get" | "update">;
   /** B4's single-writer serialization + supersede signal (`./revision-coordinator.js`) -- shared with the revision chain so approval/regenerate/revision never race the same row. */
-  coordinator: Pick<RevisionCoordinator, "supersede" | "runExclusive">;
+  coordinator: Pick<RevisionCoordinator, "reopen" | "runExclusive">;
   /** The SAME `BuildPlanFn` shape a week's first generation uses (`./generate.js`) -- a full re-selection, ADR-0003 D5 validation/repair already built in. */
   buildPlan: BuildPlanFn;
   /** Slack client + target channel for the new thread reply (`./revision-post.js`'s `postRevisionReply`, reused as-is). */
@@ -127,11 +125,6 @@ export async function regenerateWeek(
   const now = deps.now ?? (() => new Date());
 
   await deps.coordinator.runExclusive(weekKey, async () => {
-    // ADR-0007 D4-style: regenerate ALWAYS wins over an in-flight targeted
-    // revision -- called first, before any other work, exactly like
-    // ../todoist-commit/approval-handler.ts's own onApprove.
-    deps.coordinator.supersede(weekKey);
-
     const before = deps.sessionStore.get(weekKey);
     if (!before) {
       logger.warn(`[regenerate] no session row for week ${weekKey}; ignoring`);
@@ -185,6 +178,9 @@ export async function regenerateWeek(
       },
       now().toISOString(),
     );
+    // runExclusive means no revision is mid-flight here; this drops replies
+    // still pending from before the new plan and accepts later ones.
+    deps.coordinator.reopen(weekKey, now());
 
     logger.log(
       `[regenerate] posted a freshly regenerated plan for week ${weekKey} as a NEW thread reply (ts=${ts}, thread_ts=${threadTs}); status -> suggested`,

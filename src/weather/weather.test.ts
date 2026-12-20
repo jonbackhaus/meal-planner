@@ -68,8 +68,8 @@ describe("getTemperatureBand", () => {
     const [url] = fetchForecast.mock.calls[0];
     expect(url).toContain("latitude=41.8781");
     expect(url).toContain("longitude=-87.6298");
-    expect(url).toContain("start_date=2026-08-02");
-    expect(url).toContain("end_date=2026-08-08");
+    expect(url).toContain("start_date=2026-08-03");
+    expect(url).toContain("end_date=2026-08-09");
   });
 
   it("SILENTLY degrades to null when the fetch throws (no alert, never throws)", async () => {
