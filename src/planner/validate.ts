@@ -1,7 +1,11 @@
 import type { Night, NightSchedule } from "../calendar/night-schedule.js";
 import type { LlmClient } from "../llm/llm-client.js";
 import type { RecipeCandidate } from "../recipe-mcp/schema.js";
-import { buildSelectionPrompt, type PlannerInput } from "./input.js";
+import {
+  buildSelectionPrompt,
+  DEFAULT_QUICK_ACTIVE_MAX,
+  type PlannerInput,
+} from "./input.js";
 import { DEFAULT_MAX_PAIRED_SIDES, type Pools } from "./pools.js";
 import {
   llmSelectFromPrompt,
@@ -43,7 +47,7 @@ export interface ValidatePlanConfig {
    * ADR-0004 D4's tighter active-time gate for a QUICK-capacity night: a meal
    * placed there must be quick-eligible (`active <= quickActiveMax`) OR
    * flagged `"do-ahead"` (ADR-0005 D3 rule 3, "capacity fit"). Optional;
-   * defaults to `DEFAULT_QUICK_ACTIVE_MAX` below (mirrors `Config
+   * defaults to `DEFAULT_QUICK_ACTIVE_MAX` (mirrors `Config
    * .quickActiveMax`'s own ADR-0004 D4 default of 30 minutes) when omitted.
    */
   quickActiveMax?: number;
@@ -69,11 +73,6 @@ export interface ValidatePlanConfig {
    */
   calendarEnabled?: boolean;
 }
-
-/** ADR-0004 D4's own default quick-night active-time ceiling (minutes), used
- * when `cfg.quickActiveMax` is omitted. The live value normally flows from
- * `Config.quickActiveMax` (same default, config.ts) via the caller's `cfg`. */
-const DEFAULT_QUICK_ACTIVE_MAX = 30;
 
 /** Full local weekday names (`Night.weekday`) treated as weekend — mirrors
  * `derive-slots.ts`'s own private set, duplicated here rather than exporting

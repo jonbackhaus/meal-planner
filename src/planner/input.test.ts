@@ -240,6 +240,16 @@ describe("buildSelectionPrompt", () => {
     expect(prompt.toLowerCase()).toMatch(/quick/);
   });
 
+  it("states the quick-night rule that validation enforces, with the configured ceiling", () => {
+    expect(buildSelectionPrompt(makeInput())).toContain(
+      "known active time of 30 minutes or less",
+    );
+
+    const prompt = buildSelectionPrompt(makeInput({ quick_active_max: 20 }));
+    expect(prompt).toContain("known active time of 20 minutes or less");
+    expect(prompt).toContain("active=unknown does NOT count as quick");
+  });
+
   it("specifies the exact WeekPlan output shape with schema field names (bd 8zs.7)", () => {
     const prompt = buildSelectionPrompt(makeInput());
 

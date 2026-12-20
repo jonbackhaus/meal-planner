@@ -34,6 +34,10 @@ import { DEFAULT_MAX_PAIRED_SIDES, type Pools } from "./pools.js";
  *     planner it MAY pick <=1 untested "try this?", and only when
  *     `untested_present`.
  */
+/** ADR-0004 D4's default quick-night active-time ceiling (minutes). The live
+ * value normally flows from `Config.quickActiveMax`. */
+export const DEFAULT_QUICK_ACTIVE_MAX = 30;
+
 export interface PlannerInput {
   week_key: string;
   slots: { constrained: number; relaxed: number };
@@ -74,6 +78,12 @@ export interface PlannerInput {
    * defaults to `DEFAULT_MAX_PAIRED_SIDES` when omitted.
    */
   max_paired_sides?: number;
+  /**
+   * Active-time ceiling (minutes) for a QUICK night, stated in the SCHEDULE
+   * section so the model knows the rule `validate.ts`'s `checkCapacityFit`
+   * enforces. Defaults to `DEFAULT_QUICK_ACTIVE_MAX`.
+   */
+  quick_active_max?: number;
 }
 
 export interface BuildPlannerInputArgs {
@@ -89,6 +99,8 @@ export interface BuildPlannerInputArgs {
   temperatureBand?: TemperatureBand;
   /** Hard ceiling on paired sides this week (bd meal-planner-8zs.8); defaults to `DEFAULT_MAX_PAIRED_SIDES`. */
   maxPairedSides?: number;
+  /** See `PlannerInput.quick_active_max`'s doc above. */
+  quickActiveMax?: number;
 }
 
 /**
@@ -107,6 +119,7 @@ export function buildPlannerInput(args: BuildPlannerInputArgs): PlannerInput {
     currentSeason,
     temperatureBand,
     maxPairedSides,
+    quickActiveMax,
   } = args;
 
   const untestedPresent = [...pools.weeknight, ...pools.weekend].some(
@@ -126,6 +139,9 @@ export function buildPlannerInput(args: BuildPlannerInputArgs): PlannerInput {
     untested_present: untestedPresent,
     ...(maxPairedSides !== undefined
       ? { max_paired_sides: maxPairedSides }
+      : {}),
+    ...(quickActiveMax !== undefined
+      ? { quick_active_max: quickActiveMax }
       : {}),
   };
 }
@@ -196,6 +212,7 @@ function renderPool(name: string, candidates: RecipeCandidate[]): string {
  */
 export function buildSelectionPrompt(input: PlannerInput): string {
   const sections: string[] = [];
+  const quickActiveMax = input.quick_active_max ?? DEFAULT_QUICK_ACTIVE_MAX;
 
   sections.push(
     "TASK\n" +
@@ -230,8 +247,12 @@ export function buildSelectionPrompt(input: PlannerInput): string {
       'using the EXACT ISO date shown above. A "constrained" (slot_type) ' +
       'meal must land on a weeknight (Mon-Fri) date; a "relaxed" meal must ' +
       "land on a weekend (Sat/Sun) date. NEVER assign a meal to a NONE " +
-      "night. Favor a QUICK night for a quick-to-cook or make-ahead meal, " +
-      "and reserve FULL nights for anything heavier.",
+      "night. Reserve FULL nights for anything heavier.\n\n" +
+      "HARD rule for every QUICK night, weekend nights included: the meal " +
+      `must have a known active time of ${quickActiveMax} minutes or less, OR ` +
+      'genuinely be a make-ahead dish flagged "do-ahead". A candidate with ' +
+      "active=unknown does NOT count as quick: on a QUICK night, use it only " +
+      'as a "do-ahead" meal, otherwise pick a different candidate.',
   );
 
   const sidePool = input.pools.sides ?? [];
