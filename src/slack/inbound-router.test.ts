@@ -329,6 +329,34 @@ describe("attachEventRouter", () => {
     expect(logger.log).not.toHaveBeenCalled();
   });
 
+  it("never treats the bot's own thread posts as replies, in an active or an expired thread (bd meal-planner-m8r)", async () => {
+    for (const week_key of [ACTIVE_WEEK, PRIOR_WEEK]) {
+      const client = new FakeSocketModeClient();
+      const onReply = vi.fn();
+      const postMessage = vi.fn(async () => ({ ok: true }));
+      const ack = vi.fn(async () => {});
+
+      attachEventRouter(
+        client as unknown as SocketModeClient,
+        {
+          sessionStore: fakeSessionStore(() => fakeSession({ week_key })),
+          weekKeyConfig: cfg,
+          revisionHandler: { onReply },
+          slack: { chat: { postMessage } },
+          channelId: "C123",
+          now: () => NOW,
+          logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        } as Parameters<typeof attachEventRouter>[1],
+      );
+
+      await emitMessage(client, threadReplyEvent({ bot_id: "B999" }), ack);
+
+      expect(ack).toHaveBeenCalledTimes(1);
+      expect(onReply).not.toHaveBeenCalled();
+      expect(postMessage).not.toHaveBeenCalled();
+    }
+  });
+
   it("does NOT log an edit/delete subtype without a thread_ts (message_changed)", async () => {
     const client = new FakeSocketModeClient();
     const sessionStore = fakeSessionStore(() => {
