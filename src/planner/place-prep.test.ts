@@ -78,7 +78,7 @@ describe("placePrepUnits", () => {
       meal({
         recipe_id: "r1",
         title: "Lasagna",
-        day: "2026-08-05", // Wednesday
+        day: "2026-08-04", // Tuesday
         flags: ["do-ahead"],
       }),
     ];
@@ -86,6 +86,21 @@ describe("placePrepUnits", () => {
     const units = placePrepUnits(meals, schedule);
 
     expect(units[0].prep_date).toBe("2026-08-02"); // Sunday, the weekend night
+  });
+
+  it("never preps more than 2 days before serving, even if an earlier night ranks higher", () => {
+    // Serve Saturday: Monday (NONE) and Sunday (weekend) are too far ahead.
+    const schedule = fullWeekSchedule({ "2026-08-03": { capacity: "NONE" } });
+    const meals = [
+      meal({
+        recipe_id: "r1",
+        title: "Meatballs",
+        day: "2026-08-08", // Saturday
+        flags: ["do-ahead"],
+      }),
+    ];
+
+    expect(placePrepUnits(meals, schedule)[0].prep_date).toBe("2026-08-06");
   });
 
   it("falls back to the earliest FULL night before serve when there's no NONE night and no weekend night before serve", () => {
@@ -218,9 +233,7 @@ describe("placePrepUnits", () => {
       meal({
         recipe_id: "r3",
         title: "Braise",
-        // Saturday -> the earliest NONE night before it is still Monday
-        // (08-03), since NONE-night preference picks the earliest match,
-        // not the closest-to-serve one.
+        // Saturday -> Thursday (NONE); Monday is NONE too but too far ahead.
         day: "2026-08-08",
         flags: ["do-ahead"],
       }),
@@ -237,7 +250,7 @@ describe("placePrepUnits", () => {
     expect(units[1]).toEqual({
       description: "Prep: Braise",
       serve_date: "2026-08-08",
-      prep_date: "2026-08-03",
+      prep_date: "2026-08-06",
     });
   });
 });
