@@ -300,10 +300,10 @@ export interface RevisionPostDeps {
  */
 export function createRevisionPostHandler(
   deps: RevisionPostDeps,
-): (result: RevisionResult) => Promise<WeekPlan> {
+): (result: RevisionResult) => Promise<EnrichedWeekPlan> {
   const logger = deps.logger ?? console;
 
-  return async (result: RevisionResult): Promise<WeekPlan> => {
+  return async (result: RevisionResult): Promise<EnrichedWeekPlan> => {
     const { config, input } = revisionValidationTarget(
       result.sourcePlan,
       deps.validateConfig,
@@ -345,6 +345,8 @@ export function createRevisionPostHandler(
         `thread reply (ts=${ts}, thread_ts=${result.threadTs}); session row ` +
         "write-back (working_plan/under_revision) is bd meal-planner-3e2.5 (B4)'s job",
     );
-    return plan;
+    // Enriched, because the caller stores it and `resumeQuietly` needs each
+    // meal's `recipe` after a restart (bd meal-planner-fvf).
+    return enriched;
   };
 }

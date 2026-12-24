@@ -201,7 +201,7 @@ describe("createRevisionPostHandler", () => {
     it("repairs a day outside the plan and returns the repaired plan", async () => {
       const good = swapTuesday("2026-07-14");
       const { done } = run(swapTuesday("2026-07-28"), JSON.stringify(good));
-      await expect(done).resolves.toEqual(good);
+      await expect(done).resolves.toMatchObject(good);
     });
 
     it("still rejects a missing day or a changed meal count", async () => {
