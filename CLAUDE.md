@@ -96,6 +96,26 @@ evidence that consent was required. See the bd memory
 `workflow-land-work-by-default-when-told-to-finish` for the incident this
 encodes.
 
+## Autonomy — personal tool the family relies on
+
+Work through ready beads end to end without check-ins. This sets where to stop:
+
+- **Proceed:** bugs and tasks with clear acceptance criteria, through merge on
+  green (see Git Authority above). Run `/code-review` on larger changes, and on
+  any change to the state machine, SQLite schema, Slack posting or Todoist commit.
+- **Ask first:** prod deploys and daemon restarts, migrations or writes to the
+  prod database, `--profile prod` runs, and raising a cost cap.
+  `.claude/settings.json` prompts for the common commands, but a script can
+  bypass those prompts, so this rule applies however the action is run.
+- **Never decide a `DECISION:` bead.** Comment with options and a
+  recommendation, leave it open, and move to other ready work. Do the same when
+  a bead turns out to need a product, schema or cost decision.
+- **Closing a bead takes evidence** for each acceptance criterion, such as test
+  output or a dev dry-run draft. If one can only be checked in prod, say so on
+  the bead and leave it open.
+- **This repo is public.** Never commit family data, session databases, real
+  plans, Slack content or credentials.
+
 ## Beads State — Dolt only, the JSONL export is untracked
 
 **Dolt is authoritative and syncs via `refs/dolt/data` on origin; bead state
