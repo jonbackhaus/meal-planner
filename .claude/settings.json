@@ -117,5 +117,15 @@
         ]
       }
     ]
+  },
+  "permissions": {
+    "ask": [
+      "Bash(launchctl kickstart *)",
+      "Bash(launchctl bootstrap *)",
+      "Bash(launchctl bootout *)",
+      "Bash(launchctl load *)",
+      "Bash(launchctl unload *)",
+      "Bash(*--profile prod*)"
+    ]
   }
 }
