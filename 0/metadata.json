@@ -1,0 +1,96 @@
+{
+  "cli_version": "0.13.6",
+  "checkpoint_id": "01MAM5AP8R47BWVBA1GSPZ03MR",
+  "session_id": "5ecba24e-06e1-43a8-9788-76b8defbbe2b",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-24T13:54:57.8252Z",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "CLAUDE.md"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-opus-5-6",
+  "turn_id": "e6409018bce3",
+  "checkpoint_transcript_start": 312,
+  "transcript_lines_at_start": 312,
+  "compact_transcript_start": 20,
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 153929,
+    "cache_read_tokens": 694658,
+    "output_tokens": 5883,
+    "api_call_count": 6
+  },
+  "session_token_usage": {
+    "input_tokens": 34,
+    "cache_creation_tokens": 287264,
+    "cache_read_tokens": 1746600,
+    "output_tokens": 13141,
+    "api_call_count": 17
+  },
+  "redaction": {
+    "replacements": 14,
+    "layers": {
+      "betterleaks": 2,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 12,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "prompt-skill-claude-code-session-begin-2026-12-24T12:21:14.343358Z",
+      "event_type": "prompt_invocation",
+      "skill": {
+        "name": "session-begin"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "prompt_slash_command",
+        "confidence": "explicit"
+      },
+      "turn_id": "e790f2a2d7ee",
+      "timestamp": "2026-12-24T12:21:14.343358Z",
+      "native": {
+        "command": "/session-begin"
+      },
+      "collapse": {
+        "target": "user_message",
+        "label": "/session-begin",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "prompt-skill-claude-code-session-end-2026-12-24T13:54:31.43957Z",
+      "event_type": "prompt_invocation",
+      "skill": {
+        "name": "session-end"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "prompt_slash_command",
+        "confidence": "explicit"
+      },
+      "turn_id": "e6409018bce3",
+      "timestamp": "2026-12-24T13:54:31.43957Z",
+      "native": {
+        "command": "/session-end"
+      },
+      "collapse": {
+        "target": "user_message",
+        "label": "/session-end",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 3
+  }
+}
