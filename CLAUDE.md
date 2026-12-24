@@ -204,6 +204,8 @@ Invariants pulled from the design docs — preserve these when implementing:
 - **dev/prod profile** (SPEC §7): a single `--profile dev|prod` switch bundles settings that must move together — target channel **ID** (never a name lookup), a **separate** SQLite path for dev, force-regenerate (on in dev), and post-vs-dry-run.
 - **Slack**: outbound posts go through the Web API (`chat:write`); inbound thread replies and `/mp-*` slash commands arrive over Socket Mode with the app-level token (ADR 0007).
 - `day` is nullable in the plan schemas and populated by v2.0 day assignment (ADR 0005).
+- **Every rule `validate.ts` enforces must be stated in the planner prompt** (`input.ts`), with the same pool names. Change them together; an unstated rule burns the single repair retry (PR #86, bead `9k0`).
+- **Any code that writes `working_plan` needs a test that `resumeQuietly` loads the result.** The store accepts a bare `WeekPlan` without a type error, but resume requires the enriched shape (PR #89, bead `fvf`).
 
 ## Non-Interactive Shell Commands
 
