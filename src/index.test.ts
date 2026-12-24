@@ -19,6 +19,7 @@ import {
   makeFatalHandler,
 } from "./index.js";
 import type { LlmClient, LlmResult } from "./llm/llm-client.js";
+import { resumeQuietly } from "./orchestrator/resume.js";
 import { createRevisionCoordinator } from "./orchestrator/revision-coordinator.js";
 import type { RevisionSlackClient } from "./orchestrator/revision-post.js";
 import type { Session, SessionStore } from "./orchestrator/session-store.js";
@@ -782,7 +783,13 @@ describe("buildRevisionSystem + buildApprovalHandler wiring (bd meal-planner-uo1
     expect(postMessage).toHaveBeenCalledWith(
       expect.objectContaining({ thread_ts: "1000.0001" }),
     );
-    expect(table.get("2026-07-12")?.working_plan).toEqual(revised);
+    const row = table.get("2026-07-12") as Session;
+    expect(row.working_plan).toMatchObject(revised);
+    // The stored plan survives a restart: resume requires each meal's full
+    // `recipe` (bd meal-planner-fvf).
+    expect(resumeQuietly(row).working_plan?.meals[0].recipe.id).toBe(
+      "recipe-1",
+    );
     // B5: the cost guard's per-cycle spend folded onto the SAME row.
     expect(table.get("2026-07-12")?.turn_count).toBe(1);
     expect(table.get("2026-07-12")?.token_spend).toBeGreaterThan(0);
