@@ -1,0 +1,9 @@
+/session-begin
+
+---
+
+Why am I still seeing errors in the "meal-planner-alerts" Slack channel?
+
+---
+
+File, fix, merge on green, and then update the prod deploy (or give me instructions on how to do it)
